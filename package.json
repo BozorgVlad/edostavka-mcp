@@ -1,0 +1,26 @@
+{
+  "name": "edostavka-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Unofficial local MCP server for edostavka.by: search and cart, no checkout",
+  "type": "module",
+  "bin": {
+    "edostavka-mcp": "dist/src/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "tsc && node --test dist/test/*.test.js",
+    "login": "tsc && node dist/src/index.js login"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.6.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^7.1.2"
+  }
+}
