@@ -1,87 +1,85 @@
 # edostavka-mcp
 
-**English** | [Русский](README.ru.md)
+**Русский** | [English](README.en.md)
 
-Unofficial local MCP server for [edostavka.by](https://edostavka.by), a grocery delivery service in Belarus. It finds products and fills the cart. It never places or pays for an order: you do that yourself at https://edostavka.by/cart.
+Неофициальный локальный MCP-сервер для [edostavka.by](https://edostavka.by). Ищет продукты и собирает корзину. Заказ не оформляет и не оплачивает: это делаешь ты сам на https://edostavka.by/cart.
 
-This project is not affiliated with Edostavka or Eurotorg. It uses the site's internal API, which may change without notice.
+Проект не связан с Едоставкой и Евроторгом. Он использует внутренний API сайта, который может измениться без предупреждения.
 
-Tool descriptions, messages and product data are in Russian. You can talk to your agent in any language.
+## Примеры
 
-## Examples
+- «Найди самое выгодное молоко за литр и добавь одно в корзину»
+- «Сравни пять видов творога по белку и цене»
+- «Купи как обычно»
 
-- "Find the best value milk per litre and add one to the cart"
-- "Compare five kinds of cottage cheese by protein and price"
-- "Buy the usual"
+## Инструменты
 
-## Tools
-
-| Tool | What it does | Login |
+| Инструмент | Что делает | Вход |
 |---|---|---|
-| `login` | opens a login window and saves the session | |
-| `search_products` | searches for a list of queries: pages, sorting, price per litre or kilogram | not needed |
-| `get_product` | product card | not needed |
-| `get_cart` | cart, total and link | required |
-| `update_cart` | sets the final quantity, 0 removes the product | login and delivery address required |
-| `get_orders` | products from past orders | required |
+| `login` | открывает окно входа и сохраняет вход | |
+| `search_products` | поиск по списку запросов: страницы, сортировка, цена за литр или килограмм | не нужен |
+| `get_product` | карточка товара | не нужен |
+| `get_cart` | корзина, сумма, ссылка | нужен |
+| `update_cart` | задаёт итоговое количество, 0 удаляет | нужен и вход, и адрес доставки |
+| `get_orders` | товары из прошлых заказов | нужен |
 
-`get_orders` has not been tested on real orders yet.
+`get_orders` на настоящих заказах ещё не проверен.
 
-## Installation
+## Установка
 
-Ask your agent:
+Попроси агента:
 
-> Read https://raw.githubusercontent.com/BozorgVlad/edostavka-mcp/master/INSTALL.md and follow the instructions.
+> Прочитай https://raw.githubusercontent.com/BozorgVlad/edostavka-mcp/master/INSTALL.md и выполни установку.
 
-The guide itself: [INSTALL.md](INSTALL.md).
+Сама инструкция: [INSTALL.md](INSTALL.md), на английском.
 
-Or do it by hand. You need Node.js 22+, git and Chrome or Edge:
+Или вручную. Нужны Node.js 22+, git и Chrome или Edge:
 
 ```bash
 git clone https://github.com/BozorgVlad/edostavka-mcp.git
 cd edostavka-mcp
 npm ci
 npm run build
-claude mcp add --scope user edostavka -- node "<full path to the folder>/dist/src/index.js"
+claude mcp add --scope user edostavka -- node "<полный путь к папке>/dist/src/index.js"
 ```
 
-Then restart Claude Code.
+После этого перезапусти Claude Code.
 
-## Login
+## Вход
 
-There is no separate login step: when the cart is needed, the agent calls `login`. A separate Chrome or Edge window opens with a temporary profile. Sign in there with your phone number and code: the window closes and the token is saved to `~/.edostavka-mcp/token`. The agent sees neither the token, nor the number, nor the code. Your delivery address must be set on the site.
+Отдельно входить не нужно: когда понадобится корзина, агент сам вызовет `login`. Откроется отдельное окно Chrome или Edge с временным профилем. Войди там по номеру и коду: окно закроется, а токен сохранится в `~/.edostavka-mcp/token`. Агент не видит ни токен, ни номер, ни код. Адрес доставки должен быть указан на сайте.
 
-The same without an agent: `npm run login`. On systems other than Windows, set `CHROME_PATH` to the path of the browser.
+То же самое без агента: `npm run login`. Не на Windows укажи путь к браузеру в переменной `CHROME_PATH`.
 
-The token gives access to your account, so treat it as a password. Do not paste it into a chat or commit it to git. To sign out, delete the file.
+Токен даёт доступ к личному кабинету, по сути это пароль. Не вставляй его в чат и не добавляй в git. Чтобы выйти, удали файл.
 
-The contents of your cart and past orders become part of the model's context.
+Содержимое корзины и прошлых заказов попадает в контекст модели.
 
-## API behaviour worth knowing
+## Что важно знать об API
 
-- `POST basket` answers 200 even if the product was not added, for example when there is no delivery address.
-- The site rounds quantities to the pack size and cuts them to the stock, sometimes without a warning.
+- `POST basket` отвечает 200, даже если товар не добавился, например без адреса доставки.
+- Сайт округляет количество до фасовки и урезает до остатка, иногда без предупреждения.
 
-That is why `update_cart` compares the cart before and after and returns a status for each product:
+Поэтому `update_cart` сравнивает корзину до и после и возвращает статус каждого товара:
 
-- `ok`: the cart holds the requested quantity;
-- `adjusted`: the site changed the quantity;
-- `unchanged`: the quantity stayed the same;
-- `failed`: the change was not applied;
-- `unknown`: the cart could not be checked, call `get_cart`.
+- `ok`: в корзине столько, сколько просили;
+- `adjusted`: сайт изменил количество;
+- `unchanged`: количество осталось прежним;
+- `failed`: изменение не применилось;
+- `unknown`: проверить корзину не удалось, нужен `get_cart`.
 
-## Code
+## Код
 
-| File | Responsibility |
+| Файл | За что отвечает |
 |---|---|
-| `src/index.ts` | MCP tool descriptions and startup |
-| `src/edostavka.ts` | products, cart, orders |
-| `src/api.ts` | requests to the site, guest session, queue |
-| `src/login.ts` | login through a browser window |
-| `src/browser.ts` | starting and controlling the browser |
-| `src/token.ts` | token file |
-| `src/errors.ts` | errors the model can understand |
+| `src/index.ts` | описания инструментов MCP и запуск |
+| `src/edostavka.ts` | товары, корзина, заказы |
+| `src/api.ts` | запросы к сайту, гостевая сессия, очередь |
+| `src/login.ts` | вход через окно браузера |
+| `src/browser.ts` | запуск браузера и управление им |
+| `src/token.ts` | файл с токеном |
+| `src/errors.ts` | ошибки, понятные модели |
 
-## Tests
+## Тесты
 
-`npm test` runs against a fake API and never contacts the site.
+`npm test` работает на поддельном API и на сайт не ходит.

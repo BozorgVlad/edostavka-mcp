@@ -1,0 +1,87 @@
+# edostavka-mcp
+
+[Русский](README.md) | **English**
+
+Unofficial local MCP server for [edostavka.by](https://edostavka.by), a grocery delivery service in Belarus. It finds products and fills the cart. It never places or pays for an order: you do that yourself at https://edostavka.by/cart.
+
+This project is not affiliated with Edostavka or Eurotorg. It uses the site's internal API, which may change without notice.
+
+Tool descriptions, messages and product data are in Russian. You can talk to your agent in any language.
+
+## Examples
+
+- "Find the best value milk per litre and add one to the cart"
+- "Compare five kinds of cottage cheese by protein and price"
+- "Buy the usual"
+
+## Tools
+
+| Tool | What it does | Login |
+|---|---|---|
+| `login` | opens a login window and saves the session | |
+| `search_products` | searches for a list of queries: pages, sorting, price per litre or kilogram | not needed |
+| `get_product` | product card | not needed |
+| `get_cart` | cart, total and link | required |
+| `update_cart` | sets the final quantity, 0 removes the product | login and delivery address required |
+| `get_orders` | products from past orders | required |
+
+`get_orders` has not been tested on real orders yet.
+
+## Installation
+
+Ask your agent:
+
+> Read https://raw.githubusercontent.com/BozorgVlad/edostavka-mcp/master/INSTALL.md and follow the instructions.
+
+The guide itself: [INSTALL.md](INSTALL.md).
+
+Or do it by hand. You need Node.js 22+, git and Chrome or Edge:
+
+```bash
+git clone https://github.com/BozorgVlad/edostavka-mcp.git
+cd edostavka-mcp
+npm ci
+npm run build
+claude mcp add --scope user edostavka -- node "<full path to the folder>/dist/src/index.js"
+```
+
+Then restart Claude Code.
+
+## Login
+
+There is no separate login step: when the cart is needed, the agent calls `login`. A separate Chrome or Edge window opens with a temporary profile. Sign in there with your phone number and code: the window closes and the token is saved to `~/.edostavka-mcp/token`. The agent sees neither the token, nor the number, nor the code. Your delivery address must be set on the site.
+
+The same without an agent: `npm run login`. On systems other than Windows, set `CHROME_PATH` to the path of the browser.
+
+The token gives access to your account, so treat it as a password. Do not paste it into a chat or commit it to git. To sign out, delete the file.
+
+The contents of your cart and past orders become part of the model's context.
+
+## API behaviour worth knowing
+
+- `POST basket` answers 200 even if the product was not added, for example when there is no delivery address.
+- The site rounds quantities to the pack size and cuts them to the stock, sometimes without a warning.
+
+That is why `update_cart` compares the cart before and after and returns a status for each product:
+
+- `ok`: the cart holds the requested quantity;
+- `adjusted`: the site changed the quantity;
+- `unchanged`: the quantity stayed the same;
+- `failed`: the change was not applied;
+- `unknown`: the cart could not be checked, call `get_cart`.
+
+## Code
+
+| File | Responsibility |
+|---|---|
+| `src/index.ts` | MCP tool descriptions and startup |
+| `src/edostavka.ts` | products, cart, orders |
+| `src/api.ts` | requests to the site, guest session, queue |
+| `src/login.ts` | login through a browser window |
+| `src/browser.ts` | starting and controlling the browser |
+| `src/token.ts` | token file |
+| `src/errors.ts` | errors the model can understand |
+
+## Tests
+
+`npm test` runs against a fake API and never contacts the site.
