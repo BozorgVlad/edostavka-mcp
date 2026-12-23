@@ -64,7 +64,8 @@ function brief(p: RawProduct) {
     id: p.productId,
     name: p.productName,
     price: price?.discountedPrice,
-    pricePerMeasure: price?.measurePrice || undefined,
+    // Goods sold by weight come with "0" here: their price is already per kilogram.
+    pricePerMeasure: Number(price?.measurePrice) === 0 ? undefined : price?.measurePrice,
     oldPrice: price?.basePrice !== price?.discountedPrice ? price?.basePrice : undefined,
     rating: p.productRating?.productRatingCount ? p.productRating.productRating : undefined,
     ratingCount: p.productRating?.productRatingCount || undefined,

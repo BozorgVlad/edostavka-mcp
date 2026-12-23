@@ -37,7 +37,7 @@ function fakeSite({ address = true, token = "user", intercept }: Options = {}) {
   const raw = (id: number) => {
     const p = catalog[id]!;
     return {
-      productId: id, productName: p.name, messages: [], price: { discountedPrice: 2, basePrice: 2 },
+      productId: id, productName: p.name, messages: [], price: { discountedPrice: 2, basePrice: 2, measurePrice: p.unit === "кг" ? "0" : "9.2" },
       productRating: { productRating: 4, productRatingCount: 4 },
       restInformation: { isAvailable: id !== 3, deliveryCountMax: p.max },
       quantityInfo: { quantityInBasket: cart.get(id) ?? 0, quantityInOrder: 1, startOrderFrom: p.step, division: p.step, measure: p.unit },
@@ -101,6 +101,11 @@ test("search works as a guest, tells how much was found and reuses one session",
   assert.equal(second!.correctedTo, undefined);
   assert.equal(seen[1]!.body.query, "a&b=c");
   assert.ok(seen.every((r) => r.cookie === "apiToken=guest1"));
+});
+
+test("goods sold by weight do not claim a zero price per kilogram", async () => {
+  const [result] = await fakeSite().shop.search(["сметана"], first5);
+  assert.deepEqual(result!.products!.map((p) => p.pricePerMeasure), ["9.2", undefined, "9.2"]);
 });
 
 test("search passes the page and always the sort, which the site would remember", async () => {
