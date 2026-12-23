@@ -15,6 +15,14 @@ interface Options {
   intercept?: (request: { method: string; path: string; cookie: string; body: any }, seen: { method: string }[]) => Response | undefined;
 }
 
+const review = {
+  ratings: { rating5Count: 3, rating4Count: 0, rating3Count: 0, rating2Count: 0, rating1Count: 1 },
+  reviews: [
+    { userName: "СЕКРЕТ", reviewDate: Date.parse("2026-12-22T22:30:00Z") / 1000, review: " Вкусно ".concat("а".repeat(400)), rating: 5 },
+    { userName: "СЕКРЕТ", reviewDate: null, review: "", rating: 1 },
+  ],
+};
+
 /** Imitates what the live site was seen doing on 2026-12-23. */
 function fakeSite({ address = true, token = "user", intercept }: Options = {}) {
   const catalog: Record<number, { name: string; step: number; max: number; unit: string }> = {
@@ -30,6 +38,7 @@ function fakeSite({ address = true, token = "user", intercept }: Options = {}) {
     const p = catalog[id]!;
     return {
       productId: id, productName: p.name, messages: [], price: { discountedPrice: 2, basePrice: 2 },
+      productRating: { productRating: 4, productRatingCount: 4 },
       restInformation: { isAvailable: id !== 3, deliveryCountMax: p.max },
       quantityInfo: { quantityInBasket: cart.get(id) ?? 0, quantityInOrder: 1, startOrderFrom: p.step, division: p.step, measure: p.unit },
     };
@@ -57,7 +66,7 @@ function fakeSite({ address = true, token = "user", intercept }: Options = {}) {
       const products = [raw(1), raw(2), raw(3)].slice(start, start + body.limit);
       return json({ listing: { products, productsAmount: 3, pageAmount: Math.ceil(3 / body.limit) }, correction: body.query === "сметанна" ? "Сметана" : "" });
     }
-    if (path.startsWith("product/")) return json({ product: { ...raw(1), customPropertyGroup: [{ propertyName: "Жирность", propertyValue: ["20%"] }, { propertyName: "Пусто", propertyValue: null }] } });
+    if (path.startsWith("product/")) return json({ product: { ...raw(1), customPropertyGroup: [{ propertyName: "Жирность", propertyValue: ["20%"] }, { propertyName: "Пусто", propertyValue: null }] }, review });
     if (path === "user/short-profile") return json({ dateRegistration: 1, currentRecipient: address ? { address: "СЕКРЕТ" } : null });
     if (path === "orders") return json({ orders: [{ id: 6 }, { id: 7 }] });
     if (path.startsWith("orders/")) {
@@ -141,6 +150,18 @@ test("product card survives empty properties", async () => {
   const product = await fakeSite().shop.product(1);
   assert.equal(product.name, "Сметана");
   assert.deepEqual(product.properties, { Жирность: "20%", Пусто: undefined });
+});
+
+test("product card shows ratings and reviews without the names of their authors", async () => {
+  const product = await fakeSite().shop.product(1);
+  assert.deepEqual([product.rating, product.ratingCount], [4, 4]);
+  assert.deepEqual(product.ratingsByStars, { 5: 3, 1: 1 });
+  assert.equal(product.latestReviews.length, 1);
+  assert.equal(product.latestReviews[0]!.date, "2026-12-23");
+  assert.match(product.latestReviews[0]!.text!, /^Вкусно а{293}…$/);
+  assert.ok(!JSON.stringify(product).includes("СЕКРЕТ"));
+  const unrated = await fakeSite({ intercept: () => json({ product: { productId: 1, productRating: { productRating: 0, productRatingCount: 0 } } }) }).shop.product(1);
+  assert.deepEqual([unrated.rating, unrated.latestReviews], [undefined, []]);
 });
 
 test("cart changes set the final quantity and leave other products alone", async () => {

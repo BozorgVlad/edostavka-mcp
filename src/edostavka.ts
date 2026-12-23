@@ -16,6 +16,11 @@ interface RawProduct {
   description?: { composition?: string; productDescription?: string; storagePeriod?: string };
   additionalProperties?: { groupProperty?: RawProperty[] }[];
   customPropertyGroup?: RawProperty[];
+  productRating?: { productRating?: number; productRatingCount?: number };
+}
+interface RawReviews {
+  ratings?: Record<string, number>;
+  reviews?: { rating?: number; reviewDate?: number; review?: string }[];
 }
 interface RawProperty { propertyName: string; propertyValue?: string[] | null }
 interface RawBasket {
@@ -38,8 +43,8 @@ export interface CartChange { id: number; quantity: number }
 const same = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 const productUrl = (id: number) => `${SITE}/product/${id}`;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-/** Long supplier texts only waste the model's context. */
-const text = (s: string | undefined) => (s && s.length > 2_000 ? `${s.slice(0, 2_000)}…` : s || undefined);
+/** Long texts only waste the model's context. */
+const text = (s: string | undefined, max = 2_000) => (s && s.length > max ? `${s.slice(0, max)}…` : s || undefined);
 
 /** A missing list means the site changed. Never show it as "nothing found". */
 function list<T>(value: T[] | undefined, name: string): T[] {
@@ -61,6 +66,8 @@ function brief(p: RawProduct) {
     price: price?.discountedPrice,
     pricePerMeasure: price?.measurePrice || undefined,
     oldPrice: price?.basePrice !== price?.discountedPrice ? price?.basePrice : undefined,
+    rating: p.productRating?.productRatingCount ? p.productRating.productRating : undefined,
+    ratingCount: p.productRating?.productRatingCount || undefined,
     unit: q?.measure,
     minQuantity: q?.startOrderFrom,
     step: q?.division,
@@ -68,6 +75,15 @@ function brief(p: RawProduct) {
     available: p.restInformation?.isAvailable ?? false,
     maxQuantity: p.restInformation?.deliveryCountMax,
     url: productUrl(p.productId),
+  };
+}
+
+/** What buyers wrote. Their names are never returned. */
+function reviewsView({ ratings = {}, reviews = [] }: RawReviews = {}) {
+  const stars = [5, 4, 3, 2, 1].map((n) => [n, ratings[`rating${n}Count`] ?? 0] as const).filter(([, count]) => count);
+  return {
+    ratingsByStars: stars.length ? Object.fromEntries(stars) : undefined,
+    latestReviews: reviews.filter((r) => r.review?.trim()).map((r) => ({ rating: r.rating, date: day(r.reviewDate), text: text(r.review!.trim(), 300) })),
   };
 }
 
@@ -124,7 +140,7 @@ export class Edostavka {
   }
 
   async product(id: number, signal?: AbortSignal) {
-    const { product: p } = await this.api.call<{ product?: RawProduct }>("GET", `product/${id}`, { guest: true, signal });
+    const { product: p, review } = await this.api.call<{ product?: RawProduct; review?: RawReviews }>("GET", `product/${id}`, { guest: true, signal });
     if (!p) throw new SiteChanged("нет поля product");
     const properties = [...(p.additionalProperties ?? []).flatMap((g) => g.groupProperty ?? []), ...(p.customPropertyGroup ?? [])];
     return {
@@ -136,6 +152,7 @@ export class Edostavka {
       description: text(p.description?.productDescription),
       storage: text(p.description?.storagePeriod),
       properties: Object.fromEntries(properties.map((x) => [x.propertyName, text((x.propertyValue ?? []).join(", "))])),
+      ...reviewsView(review),
     };
   }
 

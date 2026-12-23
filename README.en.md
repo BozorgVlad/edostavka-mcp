@@ -19,8 +19,8 @@ Tool descriptions, messages and product data are in Russian. You can talk to you
 | Tool | What it does | Login |
 |---|---|---|
 | `login` | opens a login window and saves the session | |
-| `search_products` | searches for a list of queries: pages, sorting, price per litre or kilogram | not needed |
-| `get_product` | product card | not needed |
+| `search_products` | searches for a list of queries: pages, sorting, ratings, price per litre or kilogram | not needed |
+| `get_product` | product card: ingredients, nutrition, ratings and latest reviews without author names | not needed |
 | `get_cart` | cart, total and link | required |
 | `update_cart` | sets the final quantity, 0 removes the product | login and delivery address required |
 | `get_orders` | products from past orders | required |
