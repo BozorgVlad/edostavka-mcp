@@ -129,7 +129,7 @@ export class Edostavka {
   /** Products only: the address and recipient in the raw order are never returned. */
   async orders(last: number, signal?: AbortSignal) {
     const r = await this.api.call<{ orders?: RawOrder[] }>("GET", "orders", { signal });
-    // The order of the site's list is not documented, so sort it here.
+    // One page holds 8 orders. Their order is not documented, so sort them here.
     const newest = [...list(r.orders, "orders")].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0) || b.id - a.id);
     const result = [];
     for (const { id } of newest.slice(0, last)) {

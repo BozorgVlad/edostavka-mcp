@@ -19,11 +19,21 @@
 
 ## Установка
 
+Попроси агента:
+
+> Прочитай https://raw.githubusercontent.com/BozorgVlad/edostavka-mcp/master/INSTALL.md и выполни установку.
+
+Или вручную. Нужны Node.js 22+, git и Chrome или Edge:
+
 ```bash
-npm install
+git clone https://github.com/BozorgVlad/edostavka-mcp.git
+cd edostavka-mcp
+npm ci
 npm run build
-claude mcp add --scope user edostavka -- node D:/working-projects/edostavka-mcp/dist/src/index.js
+claude mcp add --scope user edostavka -- node "<полный путь к папке>/dist/src/index.js"
 ```
+
+После этого перезапусти Claude Code.
 
 ## Вход
 
