@@ -12,10 +12,10 @@ Tool descriptions, messages and product data are in Russian. You can talk to you
 
 Just say it in your own words:
 
-- "We're out of milk, get the same one as last time"
+- "Put together a week of groceries for three, about 200 roubles"
+- "Look at my past orders and add what I usually buy"
 - "I want to make borscht for four, get me the ingredients"
-- "Which cottage cheese do people actually like?"
-- "Friends are coming over tonight. Get cheese, fruit and something for tea, about 40 roubles"
+- "Which cottage cheese do people like in the reviews? Add two packs"
 - "The cart came out expensive. What can we swap for something cheaper?"
 
 ## Tools
@@ -33,11 +33,13 @@ Just say it in your own words:
 
 ## Installation
 
+Works with any agent that can run local MCP servers: Claude Code, Codex, Gemini CLI, Cursor, VS Code, opencode, Claude Desktop and others.
+
 Ask your agent:
 
 > Read https://raw.githubusercontent.com/BozorgVlad/edostavka-mcp/master/INSTALL.md and follow the instructions.
 
-The guide itself: [INSTALL.md](INSTALL.md).
+The guide itself, with settings for each client: [INSTALL.md](INSTALL.md).
 
 Or do it by hand. You need Node.js 22+, git and Chrome or Edge:
 
@@ -46,10 +48,20 @@ git clone https://github.com/BozorgVlad/edostavka-mcp.git
 cd edostavka-mcp
 npm ci
 npm run build
-claude mcp add --scope user edostavka -- node "<full path to the folder>/dist/src/index.js"
 ```
 
-Then restart Claude Code.
+Then connect the server. The command is `node`, the argument is the full path to `dist/src/index.js`.
+
+```bash
+# Claude Code
+claude mcp add --scope user edostavka -- node "<path>/edostavka-mcp/dist/src/index.js"
+# Codex
+codex mcp add edostavka -- node "<path>/edostavka-mcp/dist/src/index.js"
+# Gemini CLI
+gemini mcp add --scope user edostavka node "<path>/edostavka-mcp/dist/src/index.js"
+```
+
+Then restart the agent. For other clients see [INSTALL.md](INSTALL.md).
 
 ## Login
 

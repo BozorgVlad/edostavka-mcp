@@ -28,15 +28,21 @@ If the `edostavka-mcp` folder already exists, do not delete it. Update it: `git 
 
 ## 3. Connect the server
 
-Use the full path to the folder. On Windows, write it with `/`.
+This is a standard local MCP server over stdio, so any client that can run local MCP servers can use it. Pick the section for the client you are running in. If you are not sure which client that is, ask the user.
 
-Claude Code:
+Use the full path to the folder. On Windows, write it with `/`. If a config file already exists, add the `edostavka` entry to it and keep everything else.
 
-```bash
-claude mcp add --scope user edostavka -- node "<full path>/edostavka-mcp/dist/src/index.js"
-```
+### One command
 
-For another client, add this to its MCP settings:
+| Client | Command |
+|---|---|
+| Claude Code | `claude mcp add --scope user edostavka -- node "<full path>/edostavka-mcp/dist/src/index.js"` |
+| Codex | `codex mcp add edostavka -- node "<full path>/edostavka-mcp/dist/src/index.js"` |
+| Gemini CLI | `gemini mcp add --scope user edostavka node "<full path>/edostavka-mcp/dist/src/index.js"` |
+
+### Config file with `mcpServers`
+
+Cursor (`~/.cursor/mcp.json`), Claude Desktop (Settings, Developer, Edit Config) and most other clients:
 
 ```json
 {
@@ -49,11 +55,51 @@ For another client, add this to its MCP settings:
 }
 ```
 
-On systems other than Windows, give the server a `CHROME_PATH` variable with the path to the Chrome executable.
+### VS Code
+
+Run "MCP: Open User Configuration" from the Command Palette. The key here is `servers`:
+
+```json
+{
+  "servers": {
+    "edostavka": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["<full path>/edostavka-mcp/dist/src/index.js"]
+    }
+  }
+}
+```
+
+### opencode
+
+`~/.config/opencode/opencode.json`:
+
+```json
+{
+  "mcp": {
+    "edostavka": {
+      "type": "local",
+      "command": ["node", "<full path>/edostavka-mcp/dist/src/index.js"],
+      "enabled": true
+    }
+  }
+}
+```
+
+### Another client
+
+Look up how it adds a local (stdio) MCP server. The command is `node`, the only argument is the full path to `dist/src/index.js`.
+
+### If it does not start
+
+- `node` not found: desktop apps may not see your shell's `PATH`. Use the full path to `node` as the command.
+- Login says there is no browser: on systems other than Windows, set the `CHROME_PATH` environment variable for this server to the Chrome executable.
+- The client must run on the user's own computer. Cloud and web agents cannot start a local server or show the login window.
 
 ## 4. Verify
 
-Ask the user to restart the client. Then call `search_products` with the query "молоко": it needs no login.
+Ask the user to restart the client or start a new session. The server offers six tools: `login`, `search_products`, `get_product`, `get_cart`, `update_cart` and `get_orders`. Then call `search_products` with the query "молоко": it needs no login.
 
 ## 5. Login
 

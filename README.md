@@ -10,10 +10,10 @@
 
 Пиши своими словами:
 
-- «Закончилось молоко, возьми такое же, как в прошлый раз»
+- «Собери корзину на неделю на троих, рублей на двести»
+- «Посмотри мои прошлые заказы и добавь то, что я обычно беру»
 - «Хочу сварить борщ на четверых, собери продукты»
-- «Какой творог хвалят в отзывах?»
-- «Вечером гости. Нужен сыр, фрукты и что-нибудь к чаю, рублей на сорок»
+- «Какой творог хвалят в отзывах? Добавь две пачки»
 - «Корзина дорогая вышла. Что можно взять подешевле?»
 
 ## Инструменты
@@ -31,11 +31,13 @@
 
 ## Установка
 
-Попроси агента:
+Работает с любым агентом, который умеет запускать локальные MCP-серверы: Claude Code, Codex, Gemini CLI, Cursor, VS Code, opencode, Claude Desktop и другие.
+
+Попроси своего агента:
 
 > Прочитай https://raw.githubusercontent.com/BozorgVlad/edostavka-mcp/master/INSTALL.md и выполни установку.
 
-Сама инструкция: [INSTALL.md](INSTALL.md), на английском.
+Сама инструкция с настройками для каждого клиента: [INSTALL.md](INSTALL.md), на английском.
 
 Или вручную. Нужны Node.js 22+, git и Chrome или Edge:
 
@@ -44,10 +46,20 @@ git clone https://github.com/BozorgVlad/edostavka-mcp.git
 cd edostavka-mcp
 npm ci
 npm run build
-claude mcp add --scope user edostavka -- node "<полный путь к папке>/dist/src/index.js"
 ```
 
-После этого перезапусти Claude Code.
+Потом подключи сервер. Команда `node`, аргумент: полный путь к `dist/src/index.js`.
+
+```bash
+# Claude Code
+claude mcp add --scope user edostavka -- node "<путь>/edostavka-mcp/dist/src/index.js"
+# Codex
+codex mcp add edostavka -- node "<путь>/edostavka-mcp/dist/src/index.js"
+# Gemini CLI
+gemini mcp add --scope user edostavka node "<путь>/edostavka-mcp/dist/src/index.js"
+```
+
+После этого перезапусти агента. Для остальных клиентов смотри [INSTALL.md](INSTALL.md).
 
 ## Вход
 
