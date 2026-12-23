@@ -39,6 +39,7 @@ Use the full path to the folder. On Windows, write it with `/`. If a config file
 | Claude Code | `claude mcp add --scope user edostavka -- node "<full path>/edostavka-mcp/dist/src/index.js"` |
 | Codex | `codex mcp add edostavka -- node "<full path>/edostavka-mcp/dist/src/index.js"` |
 | Gemini CLI | `gemini mcp add --scope user edostavka node "<full path>/edostavka-mcp/dist/src/index.js"` |
+| Pi 0.99 or newer | `pi mcp add edostavka -- node "<full path>/edostavka-mcp/dist/src/index.js"`, check with `pi mcp list` |
 
 ### Config file with `mcpServers`
 

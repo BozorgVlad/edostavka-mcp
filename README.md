@@ -31,7 +31,7 @@
 
 ## Установка
 
-Работает с любым агентом, который умеет запускать локальные MCP-серверы: Claude Code, Codex, Gemini CLI, Cursor, VS Code, opencode, Claude Desktop и другие.
+Работает с любым агентом, который умеет запускать локальные MCP-серверы: Claude Code, Codex, Gemini CLI, Pi, Cursor, VS Code, opencode, Claude Desktop и другие.
 
 Попроси своего агента:
 
@@ -57,6 +57,8 @@ claude mcp add --scope user edostavka -- node "<путь>/edostavka-mcp/dist/src
 codex mcp add edostavka -- node "<путь>/edostavka-mcp/dist/src/index.js"
 # Gemini CLI
 gemini mcp add --scope user edostavka node "<путь>/edostavka-mcp/dist/src/index.js"
+# Pi 0.99+
+pi mcp add edostavka -- node "<путь>/edostavka-mcp/dist/src/index.js"
 ```
 
 После этого перезапусти агента. Для остальных клиентов смотри [INSTALL.md](INSTALL.md).

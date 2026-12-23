@@ -33,7 +33,7 @@ Just say it in your own words:
 
 ## Installation
 
-Works with any agent that can run local MCP servers: Claude Code, Codex, Gemini CLI, Cursor, VS Code, opencode, Claude Desktop and others.
+Works with any agent that can run local MCP servers: Claude Code, Codex, Gemini CLI, Pi, Cursor, VS Code, opencode, Claude Desktop and others.
 
 Ask your agent:
 
@@ -59,6 +59,8 @@ claude mcp add --scope user edostavka -- node "<path>/edostavka-mcp/dist/src/ind
 codex mcp add edostavka -- node "<path>/edostavka-mcp/dist/src/index.js"
 # Gemini CLI
 gemini mcp add --scope user edostavka node "<path>/edostavka-mcp/dist/src/index.js"
+# Pi 0.99+
+pi mcp add edostavka -- node "<path>/edostavka-mcp/dist/src/index.js"
 ```
 
 Then restart the agent. For other clients see [INSTALL.md](INSTALL.md).
