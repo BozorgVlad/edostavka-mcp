@@ -2,7 +2,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import * as z from "zod";
-import { Edostavka } from "./edostavka.js";
+import { Edostavka, SORT_NAMES } from "./edostavka.js";
 import { ShopError } from "./errors.js";
 import { login, LoginAttempt } from "./login.js";
 import { TOKEN_FILE } from "./token.js";
@@ -60,17 +60,20 @@ function createServer() {
     {
       title: "Поиск товаров",
       description:
-        "Ищет товары Едоставки: цена, наличие, фасовка. Для списка покупок передай все запросы одним вызовом. Вход не нужен. " +
+        "Ищет товары Едоставки: цена, наличие, фасовка. Для списка покупок передай все запросы одним вызовом, по одному товару в запросе. Вход не нужен. " +
         "price указана в BYN за одну unit. Заказать можно не меньше minQuantity и кратно step. " +
-        "Сайт отдаёт только начало выдачи: если нужного нет, уточни запрос.",
+        "total показывает, сколько товаров найдено всего: если нужного нет, уточни запрос или возьми следующую page. " +
+        "sort 'cheap' и 'expensive' сравнивают цену упаковки, а не литра или килограмма. " +
+        "Чтобы найти выгодное, сравни pricePerMeasure, если сайт её указал, и скажи, сколько товаров из total ты посмотрел.",
       inputSchema: z.object({
         queries: z.array(z.string().trim().min(1).max(100)).min(1).max(20).describe("Например: ['свёкла', 'сметана 20%']"),
-        limit: z.number().int().min(1).max(10).default(5).describe("Сколько товаров вернуть на запрос"),
-        onlyAvailable: z.boolean().default(true).describe("Скрыть товары не в наличии; их число будет в hiddenUnavailable"),
+        limit: z.number().int().min(1).max(30).default(5).describe("Сколько товаров вернуть на запрос"),
+        page: z.number().int().min(1).max(100).default(1).describe("Страница выдачи, общая для всех запросов"),
+        sort: z.enum(SORT_NAMES).default("relevance"),
       }),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    ({ queries, limit, onlyAvailable }, ctx) => reply(() => shop.search(queries, limit, onlyAvailable, ctx.mcpReq.signal)),
+    ({ queries, ...options }, ctx) => reply(() => shop.search(queries, options, ctx.mcpReq.signal)),
   );
 
   server.registerTool(

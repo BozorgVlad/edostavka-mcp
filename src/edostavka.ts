@@ -9,7 +9,7 @@ interface RawProduct {
   productName: string;
   packagingInfo?: string;
   messages?: string[];
-  price?: { discountedPrice?: number; basePrice?: number; measurePrice?: string; orderAmount?: number };
+  price?: { discountedPrice?: number; basePrice?: number; measurePrice?: string | number; orderAmount?: number };
   restInformation?: { isAvailable?: boolean; deliveryCountMax?: number };
   quantityInfo?: { quantityInBasket?: number; quantityInOrder?: number; startOrderFrom?: number; division?: number; measure?: string };
   legalInfo?: { trademarkName?: string; manufacturerName?: string; countryOfManufacture?: string };
@@ -23,8 +23,15 @@ interface RawBasket {
   unavailableItems: RawProduct[];
   basketPrice?: { paymentAmount?: number };
 }
+interface RawSearch { listing?: { products?: RawProduct[]; productsAmount?: number; pageAmount?: number }; correction?: string }
 interface RawOrder { id: number; createdAt?: number; totalPrice?: number; products?: RawProduct[] }
 interface RawProfile { currentRecipient?: unknown; dateRegistration?: unknown }
+
+/** Sort ids of the site. */
+const SORTS = { expensive: 1, cheap: 2, rating: 3, popular: 4, relevance: 5 };
+export type Sort = keyof typeof SORTS;
+export const SORT_NAMES = Object.keys(SORTS) as [Sort, ...Sort[]];
+export interface SearchOptions { limit: number; page: number; sort: Sort }
 
 export interface CartChange { id: number; quantity: number }
 
@@ -52,6 +59,7 @@ function brief(p: RawProduct) {
     id: p.productId,
     name: p.productName,
     price: price?.discountedPrice,
+    pricePerMeasure: price?.measurePrice || undefined,
     oldPrice: price?.basePrice !== price?.discountedPrice ? price?.basePrice : undefined,
     unit: q?.measure,
     minQuantity: q?.startOrderFrom,
@@ -87,18 +95,24 @@ export class Edostavka {
 
   constructor(private readonly api = new Api()) {}
 
-  async search(queries: string[], limit: number, onlyAvailable: boolean, signal?: AbortSignal) {
+  async search(queries: string[], { limit, page, sort }: SearchOptions, signal?: AbortSignal) {
     const results = [];
     let failure: unknown;
     for (const query of queries) {
       try {
         // After a network failure the rest would only wait for more timeouts.
         if (failure instanceof Unreachable) throw failure;
-        const path = `search/preview/?query=${encodeURIComponent(query)}`;
-        const r = await this.api.call<{ products?: RawProduct[] }>("POST", path, { body: {}, guest: true, signal });
-        const all = list(r.products, "products").map(brief);
-        const products = all.filter((p) => p.available || !onlyAvailable);
-        results.push({ query, products: products.slice(0, limit), hiddenUnavailable: all.length - products.length || undefined });
+        // Always send the sort: the site remembers the last one for the session.
+        const body = { query, limit, pageNumber: page, sortId: SORTS[sort] };
+        const { listing, correction } = await this.api.call<RawSearch>("POST", "search/full", { body, guest: true, signal });
+        results.push({
+          query,
+          correctedTo: correction || undefined,
+          total: listing?.productsAmount,
+          page,
+          pages: listing?.pageAmount,
+          products: list(listing?.products, "listing.products").map(brief),
+        });
       } catch (e) {
         if (!(e instanceof ShopError)) throw e;
         failure = e;
@@ -115,7 +129,6 @@ export class Edostavka {
     const properties = [...(p.additionalProperties ?? []).flatMap((g) => g.groupProperty ?? []), ...(p.customPropertyGroup ?? [])];
     return {
       ...brief(p),
-      pricePerMeasure: p.price?.measurePrice || undefined,
       brand: p.legalInfo?.trademarkName || undefined,
       country: p.legalInfo?.countryOfManufacture || undefined,
       manufacturer: p.legalInfo?.manufacturerName || undefined,

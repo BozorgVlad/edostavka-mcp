@@ -12,7 +12,7 @@ interface Options {
   address?: boolean;
   token?: string | null;
   /** Return a response, or throw, to replace the normal answer to a request. */
-  intercept?: (request: { method: string; path: string; cookie: string }, seen: { method: string }[]) => Response | undefined;
+  intercept?: (request: { method: string; path: string; cookie: string; body: any }, seen: { method: string }[]) => Response | undefined;
 }
 
 /** Imitates what the live site was seen doing on 2026-12-23. */
@@ -25,7 +25,7 @@ function fakeSite({ address = true, token = "user", intercept }: Options = {}) {
   };
   const cart = new Map<number, number>();
   const soldOut = new Set<number>();
-  const seen: { method: string; path: string; cookie: string }[] = [];
+  const seen: { method: string; path: string; cookie: string; body: any }[] = [];
   const raw = (id: number) => {
     const p = catalog[id]!;
     return {
@@ -47,12 +47,16 @@ function fakeSite({ address = true, token = "user", intercept }: Options = {}) {
     if (!path) return new Response(brokenBody(), { headers: { "set-cookie": `apiToken=guest${++guests}; Path=/; HttpOnly` } });
     const cookie = (init.headers as Record<string, string>).Cookie!;
     const method = init.method!;
-    seen.push({ method, path, cookie });
     const body = init.body ? JSON.parse(init.body as string) : undefined;
-    const replaced = intercept?.({ method, path, cookie }, seen);
+    seen.push({ method, path, cookie, body });
+    const replaced = intercept?.({ method, path, cookie, body }, seen);
     if (replaced) return replaced;
     if (cookie === "apiToken=expired") return json({ unauthorized: true }, 401);
-    if (path.startsWith("search/")) return json({ products: [raw(3), raw(1), raw(2)] });
+    if (path === "search/full") {
+      const start = (body.pageNumber - 1) * body.limit;
+      const products = [raw(1), raw(2), raw(3)].slice(start, start + body.limit);
+      return json({ listing: { products, productsAmount: 3, pageAmount: Math.ceil(3 / body.limit) }, correction: body.query === "сметанна" ? "Сметана" : "" });
+    }
     if (path.startsWith("product/")) return json({ product: { ...raw(1), customPropertyGroup: [{ propertyName: "Жирность", propertyValue: ["20%"] }, { propertyName: "Пусто", propertyValue: null }] } });
     if (path === "user/short-profile") return json({ dateRegistration: 1, currentRecipient: address ? { address: "СЕКРЕТ" } : null });
     if (path === "orders") return json({ orders: [{ id: 6 }, { id: 7 }] });
@@ -77,19 +81,30 @@ function fakeSite({ address = true, token = "user", intercept }: Options = {}) {
 const writes = (seen: { method: string; path: string }[]) => seen.filter((r) => r.path === "basket" && r.method !== "GET").length;
 const statuses = (changes: { status: string }[]) => changes.map((c) => c.status);
 
-test("search works as a guest, hides unavailable products and reuses one session", async () => {
+const first5 = { limit: 5, page: 1, sort: "relevance" } as const;
+
+test("search works as a guest, tells how much was found and reuses one session", async () => {
   const { shop, seen } = fakeSite({ token: null });
-  const [first, second] = await shop.search(["сметана", "a&b=c"], 1, true);
-  assert.deepEqual(first!.products!.map((p) => p.name), ["Сметана"]);
-  assert.equal(first!.hiddenUnavailable, 1);
+  const [first, second] = await shop.search(["сметанна", "a&b=c"], { limit: 2, page: 1, sort: "relevance" });
+  assert.deepEqual(first!.products!.map((p) => p.name), ["Сметана", "Картофель"]);
+  assert.deepEqual([first!.total, first!.page, first!.pages, first!.correctedTo], [3, 1, 2, "Сметана"]);
   assert.equal(second!.query, "a&b=c");
-  assert.equal(seen[1]!.path, "search/preview/?query=a%26b%3Dc");
+  assert.equal(second!.correctedTo, undefined);
+  assert.equal(seen[1]!.body.query, "a&b=c");
   assert.ok(seen.every((r) => r.cookie === "apiToken=guest1"));
 });
 
+test("search passes the page and always the sort, which the site would remember", async () => {
+  const { shop, seen } = fakeSite();
+  const [result] = await shop.search(["сметана"], { limit: 2, page: 2, sort: "cheap" });
+  assert.deepEqual(result!.products!.map((p) => p.name), ["Икра"]);
+  await shop.search(["сметана"], first5);
+  assert.deepEqual(seen.map((r) => [r.body.pageNumber, r.body.sortId]), [[2, 2], [1, 5]]);
+});
+
 test("search falls back to a guest when the saved login has expired", async () => {
-  const [result] = await fakeSite({ token: "expired" }).shop.search(["сметана"], 5, true);
-  assert.equal(result!.products!.length, 2);
+  const [result] = await fakeSite({ token: "expired" }).shop.search(["сметана"], first5);
+  assert.equal(result!.products!.length, 3);
 });
 
 test("an expired guest session is replaced, even if the refusal is not JSON", async () => {
@@ -97,28 +112,28 @@ test("an expired guest session is replaced, even if the refusal is not JSON", as
     token: null,
     intercept: ({ cookie }, all) => (cookie === "apiToken=guest1" && all.length > 1 ? new Response("<html>", { status: 403 }) : undefined),
   });
-  await shop.search(["сметана"], 1, true);
-  await shop.search(["сметана"], 1, true);
+  await shop.search(["сметана"], first5);
+  await shop.search(["сметана"], first5);
   assert.equal(seen.at(-1)!.cookie, "apiToken=guest2");
 });
 
 test("one failing query keeps the other results, all failing is an error", async () => {
-  const intercept: Options["intercept"] = ({ path }) => (path.endsWith("bad") ? json({}, 500) : undefined);
-  const [good, bad] = await fakeSite({ intercept }).shop.search(["ok", "bad"], 5, true);
-  assert.equal(good!.products!.length, 2);
+  const intercept: Options["intercept"] = ({ body }) => (body?.query === "bad" ? json({}, 500) : undefined);
+  const [good, bad] = await fakeSite({ intercept }).shop.search(["ok", "bad"], first5);
+  assert.equal(good!.products!.length, 3);
   assert.match(bad!.error!, /HTTP 500/);
-  await assert.rejects(fakeSite({ intercept }).shop.search(["bad"], 5, true), /HTTP 500/);
+  await assert.rejects(fakeSite({ intercept }).shop.search(["bad"], first5), /HTTP 500/);
 });
 
 test("a connection lost while reading the body is reported as a network problem", async () => {
   const intercept = () => new Response(brokenBody());
-  await assert.rejects(fakeSite({ intercept }).shop.search(["ok"], 5, true), Unreachable);
+  await assert.rejects(fakeSite({ intercept }).shop.search(["ok"], first5), Unreachable);
 });
 
 test("a changed response is an error, not an empty cart or search", async () => {
   const { shop } = fakeSite({ intercept: () => json({}) });
   await assert.rejects(shop.cart(), SiteChanged);
-  await assert.rejects(shop.search(["ok"], 5, true), SiteChanged);
+  await assert.rejects(shop.search(["ok"], first5), SiteChanged);
   await assert.rejects(shop.product(1), SiteChanged);
 });
 
