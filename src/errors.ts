@@ -17,6 +17,22 @@ export class LoginRequired extends ShopError {
   }
 }
 
+export class AddressRequired extends ShopError {
+  constructor() {
+    super(
+      "В Едоставке не указан адрес доставки, без него корзину не изменить. Предупреди пользователя, что откроется окно браузера, " +
+        "и вызови инструмент login: адрес пользователь заполнит там сам. Не проси прислать адрес или телефон в чат.",
+    );
+  }
+}
+
+/** The user closed the login window. */
+export class WindowClosed extends ShopError {
+  constructor() {
+    super("Окно браузера закрыто.");
+  }
+}
+
 export class SiteChanged extends ShopError {
   constructor(detail: string) {
     super(`Едоставка вернула неожиданный ответ (${detail}). Возможно, сайт изменился.`);

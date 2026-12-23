@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
-import { ShopError } from "./errors.js";
+import { ShopError, WindowClosed } from "./errors.js";
 
 function findBrowser(): string {
   // ponytail: Windows paths only, set CHROME_PATH elsewhere.
@@ -60,7 +60,7 @@ export function openBrowser(profile: string, args: string[]) {
     const answer = await Promise.race([reply, closed.then(() => "closed" as const), sleep(15_000, "silent" as const, { ref: false })]);
     waiting.delete(id);
     if (answer === "closed" && startError) throw new ShopError(`Не удалось запустить браузер: ${startError.message}`);
-    if (answer === "closed") throw new ShopError("Окно браузера закрыто, вход не выполнен.");
+    if (answer === "closed") throw new WindowClosed();
     if (answer === "silent") throw new ShopError("Браузер не отвечает.");
     if (answer.error) throw new Error(`${method}: ${answer.error.message}`);
     return answer.result as T;

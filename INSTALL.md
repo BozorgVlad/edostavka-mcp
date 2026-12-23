@@ -104,7 +104,7 @@ Ask the user to restart the client or start a new session. The server offers six
 
 ## 5. Login
 
-Nothing to set up. When the cart is needed, warn the user and call `login`: a browser window opens where they enter their phone number and code. The delivery address must be set on the site.
+Nothing to set up. When the cart is needed, warn the user and call `login`: a browser window opens where they enter their phone number and code and, if there is no delivery address yet, set it with the «Укажите адрес» button at the top of the page. Never ask for any of this in the chat.
 
 ## Boundaries
 

@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { openBrowser } from "../src/browser.js";
-import { LoginRequired } from "../src/errors.js";
-import { LoginAttempt } from "../src/login.js";
+import { LoginRequired, Unreachable, WindowClosed } from "../src/errors.js";
+import type { AccountState } from "../src/edostavka.js";
+import { LoginAttempt, waitUntilReady } from "../src/login.js";
 import { readToken, saveToken } from "../src/token.js";
 
 // LoginAttempt never keeps the process alive by itself; here nothing else does.
@@ -44,6 +45,45 @@ test("a failed login is reported to every waiting call", async () => {
   const results = await Promise.allSettled([attempt.wait(), attempt.wait()]);
   assert.deepEqual(results.map((r) => r.status), ["rejected", "rejected"]);
   assert.equal(attempt.active, false);
+});
+
+/** A window where every poll sees the next step; after the last one the user closes it. */
+function fakeWindow(steps: (AccountState | "offline")[], token = "member") {
+  const saved: string[] = [];
+  let step = -1;
+  const send = async (method: string): Promise<any> => {
+    if (method === "Target.getTargets") {
+      if (++step >= steps.length) throw new WindowClosed();
+      return { targetInfos: [{ type: "page" }] };
+    }
+    return { cookies: [{ name: "apiToken", value: "stranger", domain: "example.com" }, { name: "apiToken", value: token, domain: "edostavka.by" }] };
+  };
+  const state = async (): Promise<AccountState> => {
+    const now = steps[step]!;
+    if (now === "offline") throw new Unreachable();
+    return now;
+  };
+  const done = waitUntilReady(send, new AbortController().signal, { state, save: (t) => void saved.push(t), pollMs: 1 });
+  return { done, saved, polls: () => step + 1 };
+}
+
+test("the window stays open until there is a login and an address", async () => {
+  const { done, saved, polls } = fakeWindow(["signed_out", "no_address", "offline", "no_address", "ready", "ready"]);
+  await done;
+  assert.equal(polls(), 5);
+  assert.deepEqual(saved, ["member"]);
+});
+
+test("a window closed before the address keeps the login", async () => {
+  const { done, saved } = fakeWindow(["signed_out", "no_address"]);
+  await assert.rejects(done, /адрес доставки не указан\. Вход сохранён/);
+  assert.deepEqual(saved, ["member"]);
+});
+
+test("a window closed before the login saves nothing", async () => {
+  const { done, saved } = fakeWindow(["signed_out"]);
+  await assert.rejects(done, /вход не выполнен/);
+  assert.deepEqual(saved, []);
 });
 
 test("a browser that cannot start is not reported as a closed window", async () => {

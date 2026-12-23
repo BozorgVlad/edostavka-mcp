@@ -22,7 +22,7 @@ Just say it in your own words:
 
 | Tool | What it does | Login |
 |---|---|---|
-| `login` | opens a login window and saves the session | |
+| `login` | opens a window where you sign in and set a delivery address if you have none | |
 | `search_products` | searches for a list of queries: pages, sorting, ratings, price per litre or kilogram | not needed |
 | `get_product` | product card: ingredients, nutrition, ratings and latest reviews without author names | not needed |
 | `get_cart` | cart, total and link | required |
@@ -67,7 +67,9 @@ Then restart the agent. For other clients see [INSTALL.md](INSTALL.md).
 
 ## Login
 
-There is no separate login step: when the cart is needed, the agent calls `login`. A separate Chrome or Edge window opens with a temporary profile. Sign in there with your phone number and code: the window closes and the token is saved to `~/.edostavka-mcp/token`. The agent sees neither the token, nor the number, nor the code. Your delivery address must be set on the site.
+There is no separate login step: when the cart is needed, the agent calls `login`. A separate Chrome or Edge window opens with a temporary profile. Sign in there with your phone number and code. If you have no delivery address yet, click «Укажите адрес» (Set address) at the top of the page and fill in the form. Then the window closes by itself and the token is saved to `~/.edostavka-mcp/token`. The agent sees neither the token, nor the number, nor the code, nor the address.
+
+If you are signed in but have no address, the same window opens already signed in.
 
 The same without an agent: `npm run login`. On systems other than Windows, set `CHROME_PATH` to the path of the browser.
 

@@ -1,5 +1,5 @@
 import { Api, SITE } from "./api.js";
-import { LoginRequired, ShopError, SiteChanged, Unreachable } from "./errors.js";
+import { AddressRequired, LoginRequired, ShopError, SiteChanged, Unreachable } from "./errors.js";
 
 export const CART_URL = `${SITE}/cart`;
 
@@ -31,6 +31,9 @@ interface RawBasket {
 interface RawSearch { listing?: { products?: RawProduct[]; productsAmount?: number; pageAmount?: number }; correction?: string }
 interface RawOrder { id: number; createdAt?: number; totalPrice?: number; products?: RawProduct[] }
 interface RawProfile { currentRecipient?: unknown; dateRegistration?: unknown }
+
+/** What the account still lacks before the cart can be changed. */
+export type AccountState = "signed_out" | "no_address" | "ready";
 
 /** Sort ids of the site. */
 const SORTS = { expensive: 1, cheap: 2, rating: 3, popular: 4, relevance: 5 };
@@ -186,11 +189,14 @@ export class Edostavka {
     return result;
   }
 
-  async signedIn(): Promise<boolean> {
+  async accountState(signal?: AbortSignal): Promise<AccountState> {
     try {
-      return isMember(await this.#profile());
+      const profile = await this.api.call<RawProfile>("GET", "user/short-profile", { signal });
+      // Guests get a profile too, but without a registration date.
+      if (!profile.dateRegistration) return "signed_out";
+      return profile.currentRecipient ? "ready" : "no_address";
     } catch (e) {
-      if (e instanceof LoginRequired) return false;
+      if (e instanceof LoginRequired) return "signed_out";
       throw e;
     }
   }
@@ -210,11 +216,9 @@ export class Edostavka {
   }
 
   async #updateCart(changes: CartChange[], signal?: AbortSignal) {
-    const profile = await this.#profile(signal);
-    if (!isMember(profile)) throw new LoginRequired();
-    if (!profile.currentRecipient) {
-      throw new ShopError(`Не могу менять корзину: в Едоставке не указан адрес доставки. Укажи его на ${SITE} и повтори запрос.`);
-    }
+    const state = await this.accountState(signal);
+    if (state === "signed_out") throw new LoginRequired();
+    if (state === "no_address") throw new AddressRequired();
     const before = await this.#basket(signal);
 
     // From here on the cart may change, so nothing may throw: the caller must
@@ -262,14 +266,7 @@ export class Edostavka {
     list(b.unavailableItems, "unavailableItems");
     return b;
   }
-
-  #profile(signal?: AbortSignal) {
-    return this.api.call<RawProfile>("GET", "user/short-profile", { signal });
-  }
 }
-
-/** Guests get a profile too, but without a registration date. */
-const isMember = (p: RawProfile) => Boolean(p.dateRegistration);
 
 /**
  * HTTP 200 proves nothing here: the site silently skips products and rounds

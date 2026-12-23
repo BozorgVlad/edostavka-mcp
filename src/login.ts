@@ -3,9 +3,9 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Api, SITE } from "./api.js";
 import { openBrowser } from "./browser.js";
-import { Edostavka } from "./edostavka.js";
-import { ShopError } from "./errors.js";
-import { DATA_DIR, saveToken } from "./token.js";
+import { Edostavka, type AccountState } from "./edostavka.js";
+import { LoginRequired, ShopError, WindowClosed } from "./errors.js";
+import { DATA_DIR, readToken, saveToken } from "./token.js";
 
 const LOGIN_TIMEOUT_MS = 10 * 60_000;
 const PROFILE_PREFIX = "login-";
@@ -27,37 +27,86 @@ function removeOldProfiles() {
   }
 }
 
+type Send = ReturnType<typeof openBrowser>["send"];
+interface Cookie { name: string; value: string; domain: string }
+
+const accountState = (token: string) => new Edostavka(new Api(() => token)).accountState();
+
+/** The saved token, if its account only lacks an address. */
+async function tokenWithoutAddress(): Promise<string | undefined> {
+  try {
+    const token = readToken();
+    return token && (await accountState(token)) === "no_address" ? token : undefined;
+  } catch (e) {
+    if (e instanceof LoginRequired) return undefined;
+    throw e;
+  }
+}
+
+/** Opens the site already signed in, so that only the address is left to fill in. */
+async function openSignedIn(send: Send, token: string) {
+  const { targetInfos } = await send<{ targetInfos: { type: string; targetId: string }[] }>("Target.getTargets");
+  await send("Storage.setCookies", { cookies: [{ name: "apiToken", value: token, url: `${SITE}/`, httpOnly: true, secure: true }] });
+  await send("Target.createTarget", { url: SITE });
+  for (const { type, targetId } of targetInfos) if (type === "page") await send("Target.closeTarget", { targetId });
+}
+
 /**
- * The user signs in by hand in a separate, temporary browser profile; only the
- * apiToken cookie is kept. The token is never printed.
+ * Follows the window until the user has signed in and has a delivery address.
+ * The login is saved as soon as it works, so closing the window later keeps it.
+ */
+export async function waitUntilReady(
+  send: Send,
+  signal: AbortSignal,
+  { state: stateOf = accountState, save = saveToken as (token: string) => void, pollMs = 3_000, timeoutMs = LOGIN_TIMEOUT_MS } = {},
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  let saved: string | undefined;
+  let siteError = "";
+  const missing = () => (saved ? "адрес доставки не указан. Вход сохранён, всё, кроме изменения корзины, уже работает." : "вход не выполнен.");
+  while (Date.now() < deadline) {
+    await sleep(pollMs, undefined, { signal });
+    let token: string | undefined;
+    try {
+      const { targetInfos } = await send<{ targetInfos: { type: string }[] }>("Target.getTargets");
+      if (!targetInfos.some((t) => t.type === "page")) throw new WindowClosed();
+      const { cookies } = await send<{ cookies: Cookie[] }>("Storage.getCookies");
+      token = cookies.find((c) => c.name === "apiToken" && /(^|\.)edostavka\.by$/.test(c.domain))?.value;
+    } catch (e) {
+      if (e instanceof WindowClosed) throw new ShopError(`Окно браузера закрыто, ${missing()}`);
+      throw e;
+    }
+    if (!token) continue;
+    let state: AccountState;
+    try {
+      state = await stateOf(token);
+      siteError = "";
+    } catch (e) {
+      // A short outage must not close the window while the user is typing.
+      siteError = e instanceof Error ? ` Последняя ошибка: ${e.message}` : "";
+      continue;
+    }
+    if (state === "signed_out") continue;
+    if (token !== saved) save((saved = token));
+    if (state === "ready") return;
+  }
+  throw new ShopError(`Время ожидания вышло: ${missing()}${siteError}`);
+}
+
+/**
+ * The user signs in and sets the address by hand in a separate, temporary
+ * browser profile; only the apiToken cookie is kept. The token is never printed.
  */
 export async function login(signal: AbortSignal): Promise<void> {
+  const known = await tokenWithoutAddress();
   mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
   removeOldProfiles();
   const profile = mkdtempSync(join(DATA_DIR, PROFILE_PREFIX));
   let browser: ReturnType<typeof openBrowser> | undefined;
   try {
-    browser = openBrowser(profile, [`${SITE}/login`]);
-    const deadline = Date.now() + LOGIN_TIMEOUT_MS;
-    let siteError = "";
-    while (Date.now() < deadline) {
-      await sleep(3_000, undefined, { signal });
-      const { targetInfos } = await browser.send<{ targetInfos: { type: string }[] }>("Target.getTargets");
-      if (!targetInfos.some((t) => t.type === "page")) throw new ShopError("Окно браузера закрыто, вход не выполнен.");
-      const { cookies } = await browser.send<{ cookies: { name: string; value: string; domain: string }[] }>("Storage.getCookies");
-      const token = cookies.find((c) => c.name === "apiToken" && /(^|\.)edostavka\.by$/.test(c.domain))?.value;
-      if (!token) continue;
-      try {
-        if (!(await new Edostavka(new Api(() => token)).signedIn())) continue;
-      } catch (e) {
-        // A short outage must not close the window while the user is typing.
-        siteError = e instanceof Error ? ` Последняя ошибка: ${e.message}` : "";
-        continue;
-      }
-      saveToken(token);
-      return;
-    }
-    throw new ShopError(`Вход не выполнен за 10 минут.${siteError}`);
+    browser = openBrowser(profile, [known ? "about:blank" : `${SITE}/login`]);
+    if (known) await openSignedIn(browser.send, known);
+    await waitUntilReady(browser.send, signal);
   } finally {
     await browser?.close();
     removeProfile(profile);

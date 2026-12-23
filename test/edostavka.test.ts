@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Api } from "../src/api.js";
 import { Edostavka } from "../src/edostavka.js";
-import { LoginRequired, SiteChanged, Unreachable } from "../src/errors.js";
+import { AddressRequired, LoginRequired, SiteChanged, Unreachable } from "../src/errors.js";
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
 
@@ -257,14 +257,15 @@ test("parallel updates do not mix their reports", async () => {
 
 test("without an address nothing is written", async () => {
   const { shop, seen } = fakeSite({ address: false });
-  await assert.rejects(shop.updateCart([{ id: 1, quantity: 1 }]), /не указан адрес/);
+  await assert.rejects(shop.updateCart([{ id: 1, quantity: 1 }]), AddressRequired);
+  assert.equal(await shop.accountState(), "no_address");
   assert.equal(writes(seen), 0);
 });
 
 test("missing and expired tokens ask to sign in and never leak the token", async () => {
   await assert.rejects(fakeSite({ token: null }).shop.cart(), LoginRequired);
   await assert.rejects(fakeSite({ token: "expired" }).shop.cart(), (e: Error) => e instanceof LoginRequired && !e.message.includes("expired"));
-  assert.equal(await fakeSite({ token: "expired" }).shop.signedIn(), false);
+  assert.equal(await fakeSite({ token: "expired" }).shop.accountState(), "signed_out");
 });
 
 test("orders come newest first, with the Minsk date and no personal data", async () => {
