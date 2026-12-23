@@ -10,9 +10,13 @@ Tool descriptions, messages and product data are in Russian. You can talk to you
 
 ## Examples
 
-- "Find the best value milk per litre and add one to the cart"
-- "Compare five kinds of cottage cheese by protein and price"
-- "Buy the usual"
+Just say it in your own words:
+
+- "We're out of milk, get the same one as last time"
+- "I want to make borscht for four, get me the ingredients"
+- "Which cottage cheese do people actually like?"
+- "Friends are coming over tonight. Get cheese, fruit and something for tea, about 40 roubles"
+- "The cart came out expensive. What can we swap for something cheaper?"
 
 ## Tools
 
