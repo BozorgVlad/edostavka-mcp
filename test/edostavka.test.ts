@@ -6,6 +6,8 @@ import { LoginRequired, SiteChanged, Unreachable } from "../src/errors.js";
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
 
+const brokenBody = () => new ReadableStream({ pull: (c) => c.error(new Error("reset")) }, { highWaterMark: 0 });
+
 interface Options {
   address?: boolean;
   token?: string | null;
@@ -41,7 +43,8 @@ function fakeSite({ address = true, token = "user", intercept }: Options = {}) {
   let guests = 0;
   const fetchFn = (async (url: string, init: RequestInit) => {
     const path = new URL(url).searchParams.get("path");
-    if (!path) return new Response("<html>", { headers: { "set-cookie": `apiToken=guest${++guests}; Path=/; HttpOnly` } });
+    // Only the headers of the home page matter: its body must not be needed.
+    if (!path) return new Response(brokenBody(), { headers: { "set-cookie": `apiToken=guest${++guests}; Path=/; HttpOnly` } });
     const cookie = (init.headers as Record<string, string>).Cookie!;
     const method = init.method!;
     seen.push({ method, path, cookie });
@@ -108,7 +111,7 @@ test("one failing query keeps the other results, all failing is an error", async
 });
 
 test("a connection lost while reading the body is reported as a network problem", async () => {
-  const intercept = () => new Response(new ReadableStream({ start: (c) => c.error(new Error("reset")) }));
+  const intercept = () => new Response(brokenBody());
   await assert.rejects(fakeSite({ intercept }).shop.search(["ok"], 5, true), Unreachable);
 });
 

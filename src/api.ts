@@ -10,7 +10,7 @@ interface CallOptions {
   /** Stops before the next request; a request already sent is never cut off. */
   signal?: AbortSignal | undefined;
 }
-interface Answer { status: number; ok: boolean; text: string }
+interface Answer { status: number; ok: boolean; cookies: string[]; text: string }
 
 /** HTTP access to the site: tokens, guest session, errors. Knows nothing about products. */
 export class Api {
@@ -65,22 +65,21 @@ export class Api {
 
   /** The same anonymous session any visitor gets from the home page. */
   async #newGuestToken(): Promise<string> {
-    let cookies: string[] = [];
-    await this.#fetch(SITE, {}, (headers) => (cookies = headers.getSetCookie()));
+    const { cookies } = await this.#fetch(SITE, {}, false);
     const token = cookies.find((c) => c.startsWith("apiToken="))?.slice("apiToken=".length).split(";")[0];
     if (!token) throw new ShopError("Не удалось открыть гостевую сессию Едоставки.");
     return token;
   }
 
-  async #fetch(url: string, init: RequestInit, onHeaders?: (headers: Headers) => void): Promise<Answer> {
+  async #fetch(url: string, init: RequestInit, readBody = true): Promise<Answer> {
     try {
       const res = await this.fetchFn(url, {
         ...init,
         headers: { ...(init.headers as Record<string, string>), "User-Agent": "edostavka-mcp/0.1 (unofficial)" },
         signal: AbortSignal.timeout(20_000),
       });
-      onHeaders?.(res.headers);
-      return { status: res.status, ok: res.ok, text: await res.text() };
+      if (!readBody) await res.body?.cancel();
+      return { status: res.status, ok: res.ok, cookies: res.headers.getSetCookie(), text: readBody ? await res.text() : "" };
     } catch {
       throw new Unreachable();
     }

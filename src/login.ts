@@ -66,7 +66,7 @@ export async function login(signal: AbortSignal): Promise<void> {
 
 /** Lets short tool calls follow one long login. */
 export class LoginAttempt {
-  #running: Promise<void> | undefined;
+  #running: Promise<unknown> | undefined;
   #failure: unknown;
 
   constructor(
@@ -81,14 +81,17 @@ export class LoginAttempt {
   /** Starts a login or joins the current one. False means it is still going on. */
   async wait(): Promise<boolean> {
     // A failure nobody has seen is reported before a new window opens.
-    if (!this.#failure) {
+    let failure = this.#failure;
+    if (!failure) {
+      // The promise carries the failure, so every waiting call learns about it.
       this.#running ??= this.run()
-        .catch((e) => void (this.#failure = e))
+        .then(() => undefined, (e: unknown) => (this.#failure = e))
         .finally(() => (this.#running = undefined));
-      const done = await Promise.race([this.#running.then(() => true), sleep(this.waitMs, false, { ref: false })]);
-      if (!done) return false;
+      const finished = this.#running.then((error) => ({ error }));
+      const result = await Promise.race([finished, sleep(this.waitMs, undefined, { ref: false })]);
+      if (!result) return false;
+      failure = result.error;
     }
-    const failure = this.#failure;
     this.#failure = undefined;
     if (failure) throw failure;
     return true;

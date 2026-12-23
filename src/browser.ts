@@ -31,9 +31,13 @@ export function openBrowser(profile: string, args: string[]) {
   const input = child.stdio[3] as Writable;
   const output = child.stdio[4] as Readable;
   const waiting = new Map<number, (reply: { result?: unknown; error?: { message: string } }) => void>();
+  let startError: Error | undefined;
   const closed = new Promise<void>((resolve) => {
     child.once("exit", () => resolve());
-    child.once("error", () => resolve());
+    child.once("error", (e) => {
+      startError = e;
+      resolve();
+    });
   });
   for (const stream of [input, output]) stream.on("error", () => {});
 
@@ -55,6 +59,7 @@ export function openBrowser(profile: string, args: string[]) {
     input.write(`${JSON.stringify({ id, method, params })}\0`);
     const answer = await Promise.race([reply, closed.then(() => "closed" as const), sleep(15_000, "silent" as const, { ref: false })]);
     waiting.delete(id);
+    if (answer === "closed" && startError) throw new ShopError(`Не удалось запустить браузер: ${startError.message}`);
     if (answer === "closed") throw new ShopError("Окно браузера закрыто, вход не выполнен.");
     if (answer === "silent") throw new ShopError("Браузер не отвечает.");
     if (answer.error) throw new Error(`${method}: ${answer.error.message}`);
