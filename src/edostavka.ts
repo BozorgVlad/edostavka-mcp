@@ -124,7 +124,7 @@ export class Edostavka {
         if (failure instanceof Unreachable) throw failure;
         // Always send the sort: the site remembers the last one for the session.
         const body = { query, limit, pageNumber: page, sortId: SORTS[sort] };
-        const { listing, correction } = await this.api.call<RawSearch>("POST", "search/full", { body, guest: true, signal });
+        const { listing, correction } = await this.api.call<RawSearch>("POST", "search/full", { body, guest: true, cache: true, signal });
         results.push({
           query,
           correctedTo: correction || undefined,
@@ -187,6 +187,11 @@ export class Edostavka {
       }
     }
     return result;
+  }
+
+  /** Prices and stock may differ after a login or a new address. */
+  forgetSearches() {
+    this.api.clearCache();
   }
 
   async accountState(signal?: AbortSignal): Promise<AccountState> {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -10,7 +10,8 @@ import { test } from "node:test";
 test("the server speaks MCP over stdio and exits with its client", { timeout: 20_000 }, async () => {
   const home = mkdtempSync(join(tmpdir(), "edostavka-test-"));
   const server = spawn(process.execPath, [join(import.meta.dirname, "../src/index.js")], {
-    env: { ...process.env, HOME: home, USERPROFILE: home },
+    // CHROME_PATH exists but is not a program: a mistake must not open a real window.
+    env: { ...process.env, HOME: home, USERPROFILE: home, CHROME_PATH: home },
     stdio: ["pipe", "pipe", "inherit"],
   });
   const exited = new Promise((resolve) => server.once("exit", resolve));
@@ -37,6 +38,11 @@ test("the server speaks MCP over stdio and exits with its client", { timeout: 20
     const item = { id: 1, quantity: 1 };
     const twice = await request("tools/call", { name: "update_cart", arguments: { items: [item, item] } });
     assert.match(twice.content[0].text, /не должны повторяться/);
+
+    mkdirSync(join(home, ".edostavka-mcp"));
+    writeFileSync(join(home, ".edostavka-mcp", "blocked-until"), String(Date.now() + 60_000));
+    const login = await request("tools/call", { name: "login", arguments: {} });
+    assert.match(login.content[0].text, /не принимает запросы/);
 
     server.stdin.end();
     assert.equal(await exited, 0);

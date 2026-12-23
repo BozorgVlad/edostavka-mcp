@@ -4,7 +4,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Api, SITE } from "./api.js";
 import { openBrowser } from "./browser.js";
 import { Edostavka, type AccountState } from "./edostavka.js";
-import { LoginRequired, ShopError, WindowClosed } from "./errors.js";
+import { Blocked, LoginRequired, ShopError, WindowClosed } from "./errors.js";
+import { readPause } from "./pause.js";
 import { DATA_DIR, readToken, saveToken } from "./token.js";
 
 const LOGIN_TIMEOUT_MS = 10 * 60_000;
@@ -54,41 +55,54 @@ async function openSignedIn(send: Send, token: string) {
 /**
  * Follows the window until the user has signed in and has a delivery address.
  * The login is saved as soon as it works, so closing the window later keeps it.
+ * The window is looked at often, the site is asked only for a new token or once in `askMs`.
  */
 export async function waitUntilReady(
   send: Send,
   signal: AbortSignal,
-  { state: stateOf = accountState, save = saveToken as (token: string) => void, pollMs = 3_000, timeoutMs = LOGIN_TIMEOUT_MS } = {},
+  { state: stateOf = accountState, save = saveToken as (token: string) => void, pollMs = 2_000, askMs = 10_000, timeoutMs = LOGIN_TIMEOUT_MS } = {},
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
+  let token: string | undefined;
   let saved: string | undefined;
+  let asked: { token: string; at: number } | undefined;
   let siteError = "";
   const missing = () => (saved ? "адрес доставки не указан. Вход сохранён, всё, кроме изменения корзины, уже работает." : "вход не выполнен.");
+
+  /** Saves a working login. True when there is an address too. */
+  const check = async (current: string): Promise<boolean> => {
+    asked = { token: current, at: Date.now() };
+    let state: AccountState;
+    try {
+      state = await stateOf(current);
+      siteError = "";
+    } catch (e) {
+      // Without the site there is no way to tell whether the login worked.
+      if (e instanceof Blocked) throw e;
+      // A short outage must not close the window while the user is typing.
+      siteError = e instanceof Error ? ` Последняя ошибка: ${e.message}` : "";
+      return false;
+    }
+    if (state === "signed_out") return false;
+    if (current !== saved) save((saved = current));
+    return state === "ready";
+  };
+
   while (Date.now() < deadline) {
     await sleep(pollMs, undefined, { signal });
-    let token: string | undefined;
     try {
       const { targetInfos } = await send<{ targetInfos: { type: string }[] }>("Target.getTargets");
       if (!targetInfos.some((t) => t.type === "page")) throw new WindowClosed();
       const { cookies } = await send<{ cookies: Cookie[] }>("Storage.getCookies");
       token = cookies.find((c) => c.name === "apiToken" && /(^|\.)edostavka\.by$/.test(c.domain))?.value;
     } catch (e) {
-      if (e instanceof WindowClosed) throw new ShopError(`Окно браузера закрыто, ${missing()}`);
-      throw e;
+      if (!(e instanceof WindowClosed)) throw e;
+      // The user may have finished since the site was last asked.
+      if (token && (await check(token))) return;
+      throw new ShopError(`Окно браузера закрыто, ${missing()}`);
     }
-    if (!token) continue;
-    let state: AccountState;
-    try {
-      state = await stateOf(token);
-      siteError = "";
-    } catch (e) {
-      // A short outage must not close the window while the user is typing.
-      siteError = e instanceof Error ? ` Последняя ошибка: ${e.message}` : "";
-      continue;
-    }
-    if (state === "signed_out") continue;
-    if (token !== saved) save((saved = token));
-    if (state === "ready") return;
+    if (!token || (asked?.token === token && Date.now() - asked.at < askMs)) continue;
+    if (await check(token)) return;
   }
   throw new ShopError(`Время ожидания вышло: ${missing()}${siteError}`);
 }
@@ -98,6 +112,8 @@ export async function waitUntilReady(
  * browser profile; only the apiToken cookie is kept. The token is never printed.
  */
 export async function login(signal: AbortSignal): Promise<void> {
+  const pausedUntil = readPause();
+  if (pausedUntil > Date.now()) throw new Blocked(pausedUntil);
   const known = await tokenWithoutAddress();
   mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
   removeOldProfiles();
@@ -132,6 +148,7 @@ export class LoginAttempt {
   async wait(): Promise<boolean> {
     // A failure nobody has seen is reported before a new window opens.
     let failure = this.#failure;
+    if (failure instanceof Blocked && failure.until <= Date.now()) failure = this.#failure = undefined;
     if (!failure) {
       // The promise carries the failure, so every waiting call learns about it.
       this.#running ??= this.run()

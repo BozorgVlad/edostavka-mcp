@@ -51,6 +51,7 @@ function createServer() {
     () =>
       reply(async () => {
         const done = (!attempt.active && (await shop.accountState()) === "ready") || (await attempt.wait());
+        if (done) shop.forgetSearches();
         return done ? { status: "ready" } : { status: "waiting", next: "Пользователь ещё входит или заполняет адрес в окне браузера. Вызови login ещё раз." };
       }),
   );

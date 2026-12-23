@@ -90,6 +90,15 @@ That is why `update_cart` compares the cart before and after and returns a statu
 - `failed`: the change was not applied;
 - `unknown`: the cart could not be checked, call `get_cart`.
 
+## When the site blocks requests
+
+Sometimes the site returns a browser check or a refusal instead of data. The server does not bypass it. It:
+
+- reports that the store is unavailable instead of asking you to sign in again;
+- leaves the site alone for an hour, then tries once. The time is kept in `~/.edostavka-mcp/blocked-until`, so all your agents wait together. To try sooner, delete that file and restart the agent.
+
+To go easy on the site, each agent sends at most two requests per second, and a repeated search is answered from memory for 5 minutes. The cart and product cards are always fresh.
+
 ## Code
 
 | File | Responsibility |
@@ -100,6 +109,7 @@ That is why `update_cart` compares the cart before and after and returns a statu
 | `src/login.ts` | login through a browser window |
 | `src/browser.ts` | starting and controlling the browser |
 | `src/token.ts` | token file |
+| `src/pause.ts` | pause after a block |
 | `src/errors.ts` | errors the model can understand |
 
 ## Tests

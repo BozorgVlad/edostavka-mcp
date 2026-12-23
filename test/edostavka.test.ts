@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { Api } from "../src/api.js";
 import { Edostavka } from "../src/edostavka.js";
-import { AddressRequired, LoginRequired, SiteChanged, Unreachable } from "../src/errors.js";
+import { AddressRequired, Blocked, LoginRequired, SiteChanged, Unreachable } from "../src/errors.js";
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
 
@@ -11,6 +11,11 @@ const brokenBody = () => new ReadableStream({ pull: (c) => c.error(new Error("re
 interface Options {
   address?: boolean;
   token?: string | null;
+  /** Shared by several sites to imitate several server processes. */
+  pause?: { until: number };
+  /** Replaces the home page, where guest sessions come from. */
+  home?: () => Response;
+  intervalMs?: number;
   /** Return a response, or throw, to replace the normal answer to a request. */
   intercept?: (request: { method: string; path: string; cookie: string; body: any }, seen: { method: string }[]) => Response | undefined;
 }
@@ -24,7 +29,7 @@ const review = {
 };
 
 /** Imitates what the live site was seen doing on 2026-12-23. */
-function fakeSite({ address = true, token = "user", intercept }: Options = {}) {
+function fakeSite({ address = true, token = "user", pause = { until: 0 }, intervalMs = 0, home, intercept }: Options = {}) {
   const catalog: Record<number, { name: string; step: number; max: number; unit: string }> = {
     1: { name: "Сметана", step: 1, max: 100, unit: "шт" },
     2: { name: "Картофель", step: 2.6, max: 100, unit: "кг" },
@@ -50,9 +55,11 @@ function fakeSite({ address = true, token = "user", intercept }: Options = {}) {
   });
 
   let guests = 0;
+  const session = { token };
   const fetchFn = (async (url: string, init: RequestInit) => {
     const path = new URL(url).searchParams.get("path");
     // Only the headers of the home page matter: its body must not be needed.
+    if (!path && home) return (guests++, home());
     if (!path) return new Response(brokenBody(), { headers: { "set-cookie": `apiToken=guest${++guests}; Path=/; HttpOnly` } });
     const cookie = (init.headers as Record<string, string>).Cookie!;
     const method = init.method!;
@@ -84,7 +91,9 @@ function fakeSite({ address = true, token = "user", intercept }: Options = {}) {
     throw new Error(`unexpected ${method} ${path}`);
   }) as unknown as typeof fetch;
 
-  return { shop: new Edostavka(new Api(() => token ?? undefined, fetchFn)), cart, soldOut, seen };
+  const memory = { read: () => pause.until, save: (until: number) => void (pause.until = until) };
+  const api = new Api(() => session.token ?? undefined, fetchFn, { pause: memory, intervalMs });
+  return { shop: new Edostavka(api), api, cart, soldOut, seen, pause, session, homeVisits: () => guests };
 }
 
 const writes = (seen: { method: string; path: string }[]) => seen.filter((r) => r.path === "basket" && r.method !== "GET").length;
@@ -127,7 +136,7 @@ test("an expired guest session is replaced, even if the refusal is not JSON", as
     intercept: ({ cookie }, all) => (cookie === "apiToken=guest1" && all.length > 1 ? new Response("<html>", { status: 403 }) : undefined),
   });
   await shop.search(["сметана"], first5);
-  await shop.search(["сметана"], first5);
+  await shop.search(["творог"], first5);
   assert.equal(seen.at(-1)!.cookie, "apiToken=guest2");
 });
 
@@ -281,4 +290,209 @@ test("one broken order keeps the others", async () => {
   const orders = await fakeSite({ intercept: ({ path }) => (path === "orders/7" ? json({}, 404) : undefined) }).shop.orders(2);
   assert.match(orders[0]!.error!, /HTTP 404/);
   assert.equal(orders[1]!.total, 9);
+});
+
+const checkPage = (status = 200) => new Response("<!DOCTYPE html><title>Verification</title>", { status });
+const items3 = [1, 2, 3].map((id) => ({ id, quantity: 1 }));
+
+for (const [name, page] of [
+  ["a browser check", () => checkPage()],
+  ["an HTML refusal", () => checkPage(403)],
+  ["a rate limit", () => json({}, 429)],
+] as const) {
+  test(`${name} is a block, not a missing login`, async () => {
+    const { shop, seen } = fakeSite({ intercept: page, home: checkPage });
+    await assert.rejects(shop.cart(), (e: Error) => e instanceof Blocked && !(e instanceof LoginRequired) && /не вызывай login/.test(e.message));
+    await assert.rejects(shop.accountState(), Blocked);
+    assert.equal(seen.length, 1);
+  });
+}
+
+test("a JSON refusal still means a missing login, and a failing server is not a block", async () => {
+  await assert.rejects(fakeSite({ intercept: () => json({}, 403) }).shop.cart(), LoginRequired);
+  const { shop, pause } = fakeSite({ intercept: () => checkPage(502) });
+  await assert.rejects(shop.cart(), SiteChanged);
+  assert.equal(pause.until, 0);
+});
+
+test("a blocked search sends one request, not one per query", async () => {
+  const { shop, seen } = fakeSite({ intercept: () => checkPage() });
+  await assert.rejects(shop.search(Array.from({ length: 20 }, (_, i) => `q${i}`), first5), Blocked);
+  assert.equal(seen.length, 1);
+});
+
+test("an expired login refused with a page still leads to a new login, not to a pause", async () => {
+  const intercept: Options["intercept"] = ({ cookie }) => (cookie === "apiToken=old" ? checkPage(403) : undefined);
+  const { shop, pause } = fakeSite({ token: "old", intercept });
+  assert.equal((await shop.search(["ok"], first5))[0]!.products!.length, 3);
+  await assert.rejects(shop.cart(), LoginRequired);
+  assert.equal(await shop.accountState(), "signed_out");
+  assert.equal(pause.until, 0);
+});
+
+test("an expired login is not tried again for every query", async () => {
+  const { shop, seen } = fakeSite({ token: "expired" });
+  await shop.search(["a", "b", "c"], first5);
+  assert.equal(seen.filter((r) => r.cookie === "apiToken=expired").length, 1);
+});
+
+test("a login refused once by mistake is used again after it works", async () => {
+  let refuse = true;
+  const { shop, seen } = fakeSite({ intercept: ({ cookie }) => (refuse && cookie === "apiToken=user" ? json({}, 403) : undefined) });
+  await shop.search(["ok"], first5);
+  refuse = false;
+  await shop.cart();
+  await shop.search(["later"], first5);
+  assert.deepEqual([seen.at(-1)!.path, seen.at(-1)!.cookie], ["search/full", "apiToken=user"]);
+});
+
+test("a login refused once by mistake is tried again by searches after a while", async () => {
+  mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  try {
+    let refuse = true;
+    const { shop, seen } = fakeSite({ intercept: ({ cookie }) => (refuse && cookie === "apiToken=user" ? json({}, 403) : undefined) });
+    await shop.search(["ok"], first5);
+    refuse = false;
+    mock.timers.tick(5 * 60_000);
+    await shop.search(["ok"], first5);
+    assert.equal(seen.at(-1)!.cookie, "apiToken=user");
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("a block of the data alone is not an expired login, even if the home page works", async () => {
+  const { shop, pause, homeVisits } = fakeSite({ intercept: () => checkPage(403) });
+  await assert.rejects(shop.cart(), Blocked);
+  assert.equal(homeVisits(), 1);
+  assert.ok(pause.until > Date.now());
+});
+
+test("writing stops when neither the cart nor the home page answers", async () => {
+  const { shop, seen } = fakeSite({
+    home: () => new Response("", { status: 503 }),
+    intercept: ({ method }) => (method === "POST" ? checkPage(403) : undefined),
+  });
+  await shop.updateCart(items3);
+  assert.equal(writes(seen), 1);
+});
+
+test("a new guest session refused in JSON is a block too, not a loop", async () => {
+  const { shop, seen, homeVisits } = fakeSite({ token: null, intercept: () => json({}, 403) });
+  await assert.rejects(shop.search(["a", "b", "c"], first5), Blocked);
+  assert.deepEqual([seen.length, homeVisits()], [1, 1]);
+});
+
+test("a search from before a login is not reused after it", async () => {
+  const site = fakeSite({ token: null, intercept: ({ body }) => void (body.query === "later" && site.api.clearCache()) });
+  const { shop, session, seen } = site;
+  await shop.search(["ok"], first5);
+  session.token = "user";
+  await shop.search(["ok"], first5);
+  assert.equal(seen.at(-1)!.cookie, "apiToken=user");
+
+  await shop.search(["later"], first5);
+  await shop.search(["later"], first5);
+  assert.equal(seen.length, 4);
+});
+
+test("a guest refused twice is blocked after at most two searches", async () => {
+  const { shop, seen } = fakeSite({ token: null, intercept: (_, all) => (all.length > 1 ? checkPage(403) : undefined) });
+  await shop.search(["ok"], first5);
+  await assert.rejects(shop.search(["a", "b", "c"], first5), Blocked);
+  assert.equal(seen.length, 3);
+});
+
+test("a home page without a guest session is a block", async () => {
+  let requests = 0;
+  const pause = { read: () => 0, save: () => {} };
+  const fetchFn = (async () => (requests++, checkPage())) as unknown as typeof fetch;
+  const shop = new Edostavka(new Api(() => undefined, fetchFn, { pause, intervalMs: 0 }));
+  await assert.rejects(shop.search(["a", "b"], first5), Blocked);
+  assert.equal(requests, 1);
+});
+
+test("a block in the middle of a search keeps the results found before it", async () => {
+  const { shop, seen } = fakeSite({ intercept: ({ body }) => (body.query === "bad" ? checkPage() : undefined) });
+  const [good, bad, unsent] = await shop.search(["ok", "bad", "later"], first5);
+  assert.equal(good!.products!.length, 3);
+  assert.match(bad!.error!, /не принимает запросы/);
+  assert.match(unsent!.error!, /не принимает запросы/);
+  assert.equal(seen.length, 2);
+});
+
+test("a block stops cart writes and past orders", async () => {
+  const cart = fakeSite({ intercept: ({ method }) => (method === "POST" ? checkPage() : undefined) });
+  const result = await cart.shop.updateCart(items3);
+  assert.equal(writes(cart.seen), 1);
+  assert.deepEqual(statuses(result.changes), ["unknown", "unknown", "unknown"]);
+  assert.match(result.changes[2]!.reason!, /не отправлено/);
+
+  const orders = fakeSite({ intercept: ({ path }) => (path.startsWith("orders/") ? checkPage() : undefined) });
+  await assert.rejects(orders.shop.orders(2), Blocked);
+  assert.equal(orders.seen.length, 2);
+});
+
+test("after a block every process leaves the site alone for an hour, then tries once", async () => {
+  const pause = { until: 0 };
+  const first = fakeSite({ pause, intercept: () => checkPage() });
+  await assert.rejects(first.shop.cart(), Blocked);
+  assert.ok(Math.abs(pause.until - Date.now() - 3_600_000) < 5_000);
+
+  const second = fakeSite({ pause });
+  await assert.rejects(second.shop.search(["ok"], first5), Blocked);
+  assert.equal(second.seen.length, 0);
+
+  pause.until = Date.now() - 1;
+  assert.equal((await second.shop.search(["ok"], first5))[0]!.products!.length, 3);
+});
+
+test("requests keep a distance from each other, also between the shop and the login window", async () => {
+  const times: number[] = [];
+  const intercept = () => void times.push(performance.now());
+  const [shop, login] = [fakeSite({ intervalMs: 40, intercept }).shop, fakeSite({ intervalMs: 40, intercept }).shop];
+  await Promise.all([shop.search(["a", "b"], first5), login.accountState()]);
+  times.sort((a, b) => a - b);
+  assert.equal(times.length, 3);
+  // Timers may fire a moment early.
+  assert.ok(times[1]! - times[0]! >= 30 && times[2]! - times[1]! >= 30, times.join());
+});
+
+test("the same search is not sent twice, until the cache is cleared", async () => {
+  const { shop, api, seen } = fakeSite();
+  const again = [await shop.search(["ok"], first5), await shop.search(["ok"], first5)];
+  assert.deepEqual(again[0], again[1]);
+  assert.equal(seen.length, 1);
+  await shop.search(["ok"], { ...first5, page: 2 });
+  assert.equal(seen.length, 2);
+  api.clearCache();
+  await shop.search(["ok"], first5);
+  assert.equal(seen.length, 3);
+});
+
+test("a cached search is asked again after five minutes", async () => {
+  mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  try {
+    const { shop, seen } = fakeSite();
+    await shop.search(["ok"], first5);
+    mock.timers.tick(5 * 60_000 - 1);
+    await shop.search(["ok"], first5);
+    assert.equal(seen.length, 1);
+    mock.timers.tick(1);
+    await shop.search(["ok"], first5);
+    assert.equal(seen.length, 2);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("a failed search and the cart are never cached", async () => {
+  let fail = true;
+  const { shop, seen } = fakeSite({ intercept: ({ path }) => (path === "search/full" && fail ? json({}, 500) : undefined) });
+  await assert.rejects(shop.search(["ok"], first5));
+  fail = false;
+  await shop.search(["ok"], first5);
+  await shop.cart();
+  await shop.cart();
+  assert.equal(seen.length, 4);
 });

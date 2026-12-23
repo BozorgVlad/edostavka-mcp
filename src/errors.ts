@@ -3,8 +3,25 @@ export class ShopError extends Error {}
 
 /** The site did not answer. Whether it applied the request is unknown. */
 export class Unreachable extends ShopError {
-  constructor() {
-    super("Едоставка не отвечает. Проверь интернет и попробуй ещё раз.");
+  constructor(message = "Едоставка не отвечает. Проверь интернет и попробуй ещё раз.") {
+    super(message);
+  }
+}
+
+const minskTime = new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Minsk", hour: "2-digit", minute: "2-digit" });
+
+/**
+ * The site refuses requests from programs. Signing in does not help, and more
+ * requests may only prolong it. Everything that stops when the site is
+ * unreachable stops here too.
+ */
+export class Blocked extends Unreachable {
+  constructor(readonly until: number) {
+    super(
+      "Едоставка сейчас не принимает запросы от этого сервера: сайт требует проверку браузера или ограничил частоту. " +
+        `Вход тут ни при чём, не вызывай login. До ${minskTime.format(until)} по Минску сервер не обращается к сайту: ` +
+        "скажи об этом пользователю и не повторяй вызов раньше.",
+    );
   }
 }
 

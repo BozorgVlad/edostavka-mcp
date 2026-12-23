@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { openBrowser } from "../src/browser.js";
-import { LoginRequired, Unreachable, WindowClosed } from "../src/errors.js";
+import { Blocked, LoginRequired, Unreachable, WindowClosed } from "../src/errors.js";
 import type { AccountState } from "../src/edostavka.js";
 import { LoginAttempt, waitUntilReady } from "../src/login.js";
+import { readPause, savePause } from "../src/pause.js";
 import { readToken, saveToken } from "../src/token.js";
 
 // LoginAttempt never keeps the process alive by itself; here nothing else does.
@@ -38,6 +39,17 @@ test("a login that failed between calls is reported before a new window opens", 
   assert.equal(opened, 2);
 });
 
+test("an old block does not fail a login started after the pause", async () => {
+  let opened = 0;
+  let fail = (_: Error) => {};
+  const attempt = new LoginAttempt(() => (opened++, opened === 1 ? new Promise((_, reject) => (fail = reject)) : Promise.resolve()), 20);
+  assert.equal(await attempt.wait(), false);
+  fail(new Blocked(Date.now() - 1));
+  await new Promise(setImmediate);
+  assert.equal(await attempt.wait(), true);
+  assert.equal(opened, 2);
+});
+
 test("a failed login is reported to every waiting call", async () => {
   const attempt = new LoginAttempt(async () => {
     throw new Error("closed");
@@ -48,8 +60,9 @@ test("a failed login is reported to every waiting call", async () => {
 });
 
 /** A window where every poll sees the next step; after the last one the user closes it. */
-function fakeWindow(steps: (AccountState | "offline")[], token = "member") {
+function fakeWindow(steps: (AccountState | "offline" | "blocked")[], { token = "member", askMs = 0 } = {}) {
   const saved: string[] = [];
+  let asked = 0;
   let step = -1;
   const send = async (method: string): Promise<any> => {
     if (method === "Target.getTargets") {
@@ -59,12 +72,14 @@ function fakeWindow(steps: (AccountState | "offline")[], token = "member") {
     return { cookies: [{ name: "apiToken", value: "stranger", domain: "example.com" }, { name: "apiToken", value: token, domain: "edostavka.by" }] };
   };
   const state = async (): Promise<AccountState> => {
-    const now = steps[step]!;
+    asked++;
+    const now = steps[Math.min(step, steps.length - 1)]!;
     if (now === "offline") throw new Unreachable();
+    if (now === "blocked") throw new Blocked(Date.now());
     return now;
   };
-  const done = waitUntilReady(send, new AbortController().signal, { state, save: (t) => void saved.push(t), pollMs: 1 });
-  return { done, saved, polls: () => step + 1 };
+  const done = waitUntilReady(send, new AbortController().signal, { state, save: (t) => void saved.push(t), pollMs: 1, askMs });
+  return { done, saved, polls: () => step + 1, asked: () => asked };
 }
 
 test("the window stays open until there is a login and an address", async () => {
@@ -77,6 +92,43 @@ test("the window stays open until there is a login and an address", async () => 
 test("a window closed before the address keeps the login", async () => {
   const { done, saved } = fakeWindow(["signed_out", "no_address"]);
   await assert.rejects(done, /адрес доставки не указан\. Вход сохранён/);
+  assert.deepEqual(saved, ["member"]);
+});
+
+test("a blocked site ends the login instead of polling for ten minutes", async () => {
+  const { done, polls } = fakeWindow(["signed_out", "blocked", "ready"]);
+  await assert.rejects(done, Blocked);
+  assert.equal(polls(), 2);
+});
+
+test("the pause is kept in a file, and a damaged or distant one is ignored", () => {
+  const dir = mkdtempSync(join(tmpdir(), "edostavka-test-"));
+  try {
+    const file = join(dir, "new", "blocked-until");
+    assert.equal(readPause(file), 0);
+    const until = Date.now() + 60_000;
+    savePause(until, file);
+    assert.equal(readPause(file), until);
+    writeFileSync(file, "nonsense");
+    assert.equal(readPause(file), 0);
+    // A wrong clock must not block the store for years.
+    writeFileSync(file, String(Date.now() + 1e10));
+    assert.equal(readPause(file), 0);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test("the site is not asked on every look at the window", async () => {
+  const { done, asked } = fakeWindow(["signed_out", "signed_out", "signed_out", "signed_out"], { askMs: 60_000 });
+  await assert.rejects(done, /вход не выполнен/);
+  // Once at the start and once more after the window was closed.
+  assert.equal(asked(), 2);
+});
+
+test("a login made just before the window was closed is kept", async () => {
+  const { done, saved } = fakeWindow(["signed_out", "ready"], { askMs: 60_000 });
+  await done;
   assert.deepEqual(saved, ["member"]);
 });
 
