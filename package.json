@@ -2,6 +2,7 @@
   "name": "edostavka-mcp",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "Unofficial local MCP server for edostavka.by: search and cart, no checkout",
   "type": "module",
   "bin": {

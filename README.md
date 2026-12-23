@@ -101,3 +101,7 @@ pi mcp add edostavka -- node "<путь>/edostavka-mcp/dist/src/index.js"
 ## Тесты
 
 `npm test` работает на поддельном API и на сайт не ходит.
+
+## Лицензия
+
+[MIT](LICENSE)

@@ -103,3 +103,7 @@ That is why `update_cart` compares the cart before and after and returns a statu
 ## Tests
 
 `npm test` runs against a fake API and never contacts the site.
+
+## License
+
+[MIT](LICENSE)
