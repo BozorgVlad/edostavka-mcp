@@ -28,6 +28,8 @@ test("the server speaks MCP over stdio and exits with its client", { timeout: 20
     const { tools } = await request("tools/list", {});
     assert.deepEqual(tools.map((t: { name: string }) => t.name).sort(), ["get_cart", "get_orders", "get_product", "login", "search_products", "update_cart"]);
 
+    assert.doesNotMatch(JSON.stringify(tools), /anyOf|oneOf|\$ref|exclusiveM/);
+
     const cart = await request("tools/call", { name: "get_cart", arguments: {} });
     assert.equal(cart.isError, true);
     assert.match(cart.content[0].text, /вызови инструмент login/);

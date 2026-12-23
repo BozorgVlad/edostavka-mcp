@@ -71,7 +71,8 @@ export class LoginAttempt {
 
   constructor(
     private readonly run: () => Promise<void>,
-    private readonly waitMs = 45_000,
+    // Some clients give up on a tool call after 60 seconds.
+    private readonly waitMs = 30_000,
   ) {}
 
   get active() {
