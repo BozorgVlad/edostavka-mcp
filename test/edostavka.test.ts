@@ -219,6 +219,30 @@ test("zero removes a product, also a sold out one, and skips absent ones", async
   assert.equal(writes(seen), 1);
 });
 
+test("a swap removes the old product only after the new one is in the cart", async () => {
+  const swap = [{ id: 1, quantity: 0 }, { id: 2, quantity: 2.6 }];
+  const good = fakeSite();
+  good.cart.set(1, 1);
+  assert.deepEqual(statuses((await good.shop.updateCart(swap)).changes), ["ok", "ok"]);
+  assert.deepEqual(good.seen.map((r) => r.method).filter((m) => m !== "GET"), ["POST", "DELETE"]);
+
+  // The site refuses the new product, or says OK and does not add it.
+  for (const answer of [json({}, 500), json({})]) {
+    const bad = fakeSite({ intercept: ({ method }) => (method === "POST" ? answer : undefined) });
+    bad.cart.set(1, 1);
+    const { changes } = await bad.shop.updateCart(swap);
+    assert.deepEqual(statuses(changes), ["failed", "failed"]);
+    assert.match(changes[0]!.reason!, /не удалено/);
+    assert.deepEqual([...bad.cart], [[1, 1]]);
+  }
+
+  // Whether the new product arrived is unknown.
+  const blind = fakeSite({ intercept: ({ method, path }, seen) => (path === "basket" && method === "GET" && writes(seen as never) ? json({}, 500) : undefined) });
+  blind.cart.set(1, 1);
+  await blind.shop.updateCart(swap);
+  assert.equal(blind.cart.get(1), 1);
+});
+
 test("a failed removal does not cancel the additions", async () => {
   const { shop, cart, soldOut } = fakeSite({ intercept: ({ method }) => (method === "DELETE" ? json({}, 500) : undefined) });
   cart.set(1, 1);

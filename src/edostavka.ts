@@ -246,10 +246,14 @@ export class Edostavka {
     };
 
     const inBasket = new Set([...before.availableItems, ...before.unavailableItems].map((p) => p.productId));
+    const wanted = changes.filter((c) => c.quantity > 0);
+    for (const { id, quantity } of wanted) await write([id], "POST", { productId: id, quantityInBasket: quantity, gtmItemListId: "", gtmItemListName: "" });
+    // Removed last, and only if everything new is in the cart: otherwise a failed swap would lose the old product too.
     const removed = changes.filter((c) => c.quantity === 0 && inBasket.has(c.id)).map((c) => c.id);
-    if (removed.length) await write(removed, "DELETE", { productIds: removed });
-    for (const { id, quantity } of changes) {
-      if (quantity > 0) await write([id], "POST", { productId: id, quantityInBasket: quantity, gtmItemListId: "", gtmItemListName: "" });
+    if (removed.length) {
+      const held = stop || !wanted.length ? undefined : await this.#whyNotRemove(wanted, errors, signal);
+      if (held) for (const id of removed) errors.set(id, held);
+      else await write(removed, "DELETE", { productIds: removed });
     }
 
     let after: RawBasket;
@@ -263,6 +267,17 @@ export class Edostavka {
       };
     }
     return { changes: changes.map((c) => outcome(c, before, after, errors.get(c.id))), cart: cartView(after) };
+  }
+
+  /** The site says OK also for a product it did not add, so only the cart tells. */
+  async #whyNotRemove(wanted: CartChange[], errors: Map<number, string>, signal?: AbortSignal): Promise<string | undefined> {
+    try {
+      const now = await this.#basket(signal);
+      const arrived = wanted.every(({ id }) => !errors.has(id) && quantityOf(now.availableItems, id) > 0);
+      return arrived ? undefined : "не удалено: не все нужные товары попали в корзину. Если их не ждать, повтори только удаление";
+    } catch (e) {
+      return `не удалено: не удалось проверить, попали ли в корзину нужные товары. ${message(e)}`;
+    }
   }
 
   async #basket(signal?: AbortSignal): Promise<RawBasket> {

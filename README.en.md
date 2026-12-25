@@ -108,7 +108,7 @@ If the site did not answer a change in time and the product is not in the cart y
 - Signing in has 10 minutes and needs Chrome or Edge.
 - The store may not answer a program for an hour or longer, even while it opens in a browser. If the first request after the pause is refused too, the hour starts again. Signing in does not work during that time either.
 - An earlier cart cannot be brought back: the server does not keep it.
-- A cart change removes products first and adds them after that. If a swap fails, the old product is already gone from the cart.
+- If even one new product did not get into the cart, the server removes nothing and says so. The removal then has to be repeated on its own.
 - Two agents that change the cart at the same time do not know about each other.
 
 ## How it works inside

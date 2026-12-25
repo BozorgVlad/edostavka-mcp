@@ -20,4 +20,4 @@ A successful answer of the site proves nothing: it returns HTTP 200 even when a 
 - Each change costs three extra requests: the account, the cart before and the cart after.
 - On the live site a rounded weight was reported as `adjusted`, as intended.
 - Known gap: if a write gets no answer in time and the product is not in the cart yet, the status is `failed`, but the product may still appear. beldostavki-mcp calls this `unknown`.
-- Removals are sent before additions, so when the new product of a swap fails, the old one is already gone.
+- Removals were first sent before additions, so a failed swap lost the old product. Since 2026-12-25 they come last, and only if everything new is in the cart. A swap costs one more request for that.
